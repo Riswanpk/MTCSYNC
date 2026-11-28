@@ -125,6 +125,8 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
 
   // Customer Details Controllers
   final TextEditingController _phoneController = TextEditingController();
+  bool _isCustomerPrefilled = false;
+  double? _existingCustomerTotalAdvance;
   final TextEditingController _shopNameController = TextEditingController();
   final TextEditingController _customerNameController = TextEditingController();
   final TextEditingController _placeController = TextEditingController();
@@ -318,6 +320,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
   void _autofillCustomer(Map<String, dynamic> customer) async {
     FocusScope.of(context).unfocus();
     setState(() {
+      _isCustomerPrefilled = true;
       final phone = (customer['phone'] ?? '').toString();
       if (_phoneController.text != phone) _phoneController.text = phone;
       _shopNameController.text = customer['shopName'] ?? '';
@@ -346,11 +349,24 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
         }
       }
     }
+
+    final phone = (customer['phone'] ?? '').toString().trim();
+    if (phone.isNotEmpty) {
+      final totalAdvance = await ExpoService.instance.getCustomerTotalAdvance(
+        exhibitionName: widget.exhibition.name,
+        phone: phone,
+      );
+      if (mounted) {
+        setState(() => _existingCustomerTotalAdvance = totalAdvance);
+      }
+    }
   }
 
   void _clearCustomerDetails() {
     FocusScope.of(context).unfocus();
     setState(() {
+      _isCustomerPrefilled = false;
+      _existingCustomerTotalAdvance = null;
       _phoneController.clear();
       _shopNameController.clear();
       _customerNameController.clear();
@@ -893,10 +909,21 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
               'Total Advance (Cash + $label) cannot exceed Net Total',
             );
             return false;
+          } else if (!_isCustomerPrefilled && totalSplit <= 0) {
+            _showSnack(
+              'New customers must pay an advance amount before submitting',
+            );
+            return false;
           }
         } else if (_selectedOrderType != 'Spot Delivery') {
           final advanceEntered =
               double.tryParse(_advanceController.text.trim()) ?? 0.0;
+          if (!_isCustomerPrefilled && advanceEntered <= 0) {
+            _showSnack(
+              'New customers must pay an advance amount before submitting',
+            );
+            return false;
+          }
           if (advanceEntered > _netTotal + 0.01) {
             _showSnack('Advance amount cannot exceed Net Total');
             return false;
@@ -1624,6 +1651,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
               TextFormField(
                 scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 140),
                 controller: _shopNameController,
+                readOnly: _isCustomerPrefilled,
                 textCapitalization: TextCapitalization.words,
                 validator: (val) {
                   if (val == null || val.trim().isEmpty) {
@@ -1644,6 +1672,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
               TextFormField(
                 scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 140),
                 controller: _customerNameController,
+                readOnly: _isCustomerPrefilled,
                 textCapitalization: TextCapitalization.words,
                 decoration: _inputDecoration(
                   label: 'Customer Name',
@@ -1670,6 +1699,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
                     child: TextFormField(
                       controller: _placeController,
                       focusNode: _placeFocusNode,
+                      readOnly: _isCustomerPrefilled,
                       textCapitalization: TextCapitalization.words,
                       decoration: _inputDecoration(
                         label: 'Place',
@@ -1733,6 +1763,9 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
       textEditingController: _phoneController,
       focusNode: _phoneFocusNode,
       optionsBuilder: (TextEditingValue textEditingValue) async {
+        if (_isCustomerPrefilled) {
+          return const Iterable<Map<String, dynamic>>.empty();
+        }
         final query = textEditingValue.text.trim();
         if (query.length < 3) {
           return const Iterable<Map<String, dynamic>>.empty();
@@ -1748,6 +1781,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
         return TextFormField(
           controller: controller,
           focusNode: focusNode,
+          readOnly: _isCustomerPrefilled,
           keyboardType: TextInputType.phone,
           inputFormatters: [
             FilteringTextInputFormatter.digitsOnly,
@@ -1863,6 +1897,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
       hint: 'Type state name...',
       icon: Icons.map_rounded,
       isDark: isDark,
+      readOnly: _isCustomerPrefilled,
       optionsBuilder: (query) {
         if (query.trim().isEmpty) return const <String>[];
         return ExpoStatesDistrictsService.instance.filterStates(query);
@@ -1905,6 +1940,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
       hint: 'Type district name...',
       icon: Icons.location_city_rounded,
       isDark: isDark,
+      readOnly: _isCustomerPrefilled,
       optionsBuilder: (query) {
         if (query.trim().isEmpty) return const <String>[];
         final stateName = _stateController.text.trim();
@@ -2563,6 +2599,17 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
                     : 'Total Advance & Split Payment')
                 : 'Advance & Balance',
             icon: Icons.account_balance_wallet_rounded,
+            trailing: (_isCustomerPrefilled &&
+                    _existingCustomerTotalAdvance != null)
+                ? Text(
+                    '(Advance Given : ₹${_existingCustomerTotalAdvance!.toStringAsFixed(2)})',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: primaryGreen,
+                    ),
+                  )
+                : null,
             child: _buildAdvanceSection(isDark),
           ),
         ],
@@ -3496,6 +3543,7 @@ class _CachedAutocompleteField extends StatefulWidget {
   final List<String> Function(String query) optionsBuilder;
   final ValueChanged<String> onSelected;
   final FormFieldValidator<String>? validator;
+  final bool readOnly;
 
   const _CachedAutocompleteField({
     required this.controller,
@@ -3507,6 +3555,7 @@ class _CachedAutocompleteField extends StatefulWidget {
     required this.optionsBuilder,
     required this.onSelected,
     this.validator,
+    this.readOnly = false,
   });
 
   @override
@@ -3679,13 +3728,14 @@ class _CachedAutocompleteFieldState extends State<_CachedAutocompleteField> {
       child: TextFormField(
         controller: widget.controller,
         focusNode: widget.focusNode,
+        readOnly: widget.readOnly,
         textCapitalization: TextCapitalization.words,
         validator: widget.validator,
         decoration: InputDecoration(
           labelText: widget.label,
           hintText: widget.hint,
           prefixIcon: Icon(widget.icon, color: primaryBlue, size: 20),
-          suffixIcon: widget.controller.text.isNotEmpty
+          suffixIcon: !widget.readOnly && widget.controller.text.isNotEmpty
               ? IconButton(
                   icon: const Icon(Icons.clear_rounded, size: 18),
                   onPressed: () {

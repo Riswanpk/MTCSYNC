@@ -930,6 +930,30 @@ class ExpoService {
     }
   }
 
+  /// Returns the sum of `advance_amount` paid by a customer across all orders
+  /// (all payment methods) in the given exhibition.
+  Future<double> getCustomerTotalAdvance({
+    required String exhibitionName,
+    required String phone,
+  }) async {
+    final cleanPhone = phone.trim();
+    if (cleanPhone.isEmpty) return 0.0;
+    try {
+      final rows = await _table(_ordersTable)
+          .select('advance_amount')
+          .eq('exhibition_name', exhibitionName)
+          .eq('phone', cleanPhone);
+      double total = 0.0;
+      for (final row in (rows as List)) {
+        total += _toDouble((row as Map)['advance_amount']);
+      }
+      return total;
+    } catch (e) {
+      debugPrint('Error fetching customer total advance: $e');
+      return 0.0;
+    }
+  }
+
   Future<void> updateOrderStatus(String orderId, String newStatus) async {
     final currentUser = FirebaseAuth.instance.currentUser;
     await _table(_ordersTable).update({

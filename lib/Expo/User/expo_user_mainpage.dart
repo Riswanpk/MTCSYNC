@@ -592,6 +592,7 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
             ),
           ],
           if (order.status != 'Completed' &&
+              !order.couponTaken &&
               _selectedExhibition != null &&
               !(order.orderType == 'Stall Delivery' &&
                   order.stallPickupStatus == 'Picked Up'))
