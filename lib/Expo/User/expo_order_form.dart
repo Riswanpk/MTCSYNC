@@ -128,6 +128,19 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
   final TextEditingController _phoneController = TextEditingController();
   bool _isCustomerPrefilled = false;
   double? _existingCustomerTotalAdvance;
+  Timer? _draftAutoSaveTimer;
+  bool _isOrderSubmitted = false;
+
+  void _scheduleDraftAutoSave() {
+    if (_isOrderSubmitted || widget.existingOrder != null) return;
+    _draftAutoSaveTimer?.cancel();
+    _draftAutoSaveTimer = Timer(const Duration(milliseconds: 800), () {
+      if (mounted && !_isOrderSubmitted && _hasDraftContent) {
+        _saveAsDraft();
+      }
+    });
+  }
+
   final TextEditingController _shopNameController = TextEditingController();
   final TextEditingController _customerNameController = TextEditingController();
   final TextEditingController _placeController = TextEditingController();
@@ -143,7 +156,8 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
   // Advance & Balance (for booking / stall delivery)
   final TextEditingController _advanceController = TextEditingController();
   final TextEditingController _discountController = TextEditingController();
-  final TextEditingController _receivedAmountController = TextEditingController();
+  final TextEditingController _receivedAmountController =
+      TextEditingController();
   final TextEditingController _cashSplitController = TextEditingController();
   final TextEditingController _onlineSplitController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
@@ -174,6 +188,16 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
   @override
   void initState() {
     super.initState();
+    _phoneController.addListener(_scheduleDraftAutoSave);
+    _shopNameController.addListener(_scheduleDraftAutoSave);
+    _customerNameController.addListener(_scheduleDraftAutoSave);
+    _placeController.addListener(_scheduleDraftAutoSave);
+    _districtController.addListener(_scheduleDraftAutoSave);
+    _stateController.addListener(_scheduleDraftAutoSave);
+    _advanceController.addListener(_scheduleDraftAutoSave);
+    _cashSplitController.addListener(_scheduleDraftAutoSave);
+    _onlineSplitController.addListener(_scheduleDraftAutoSave);
+    _notesController.addListener(_scheduleDraftAutoSave);
     _draftId = widget.initialDraft?.id ??
         'draft_${DateTime.now().millisecondsSinceEpoch}';
     _selectedOrderType =
@@ -290,6 +314,12 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
 
   @override
   void dispose() {
+    _draftAutoSaveTimer?.cancel();
+    if (!_isOrderSubmitted &&
+        widget.existingOrder == null &&
+        _hasDraftContent) {
+      _saveAsDraft();
+    }
     _phoneController.dispose();
     _shopNameController.dispose();
     _customerNameController.dispose();
@@ -834,7 +864,8 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
 
   void _onCashSplitChanged(String raw) {
     if (_cashSplitAmount + _onlineSplitAmount > _grandTotal) {
-      final maxCash = (_grandTotal - _onlineSplitAmount).clamp(0.0, _grandTotal);
+      final maxCash =
+          (_grandTotal - _onlineSplitAmount).clamp(0.0, _grandTotal);
       _setClampedControllerText(_cashSplitController, maxCash);
     }
     setState(() => _syncReadOnlySplitTotal());
@@ -842,7 +873,8 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
 
   void _onOnlineSplitChanged(String raw) {
     if (_cashSplitAmount + _onlineSplitAmount > _grandTotal) {
-      final maxOnline = (_grandTotal - _cashSplitAmount).clamp(0.0, _grandTotal);
+      final maxOnline =
+          (_grandTotal - _cashSplitAmount).clamp(0.0, _grandTotal);
       _setClampedControllerText(_onlineSplitController, maxOnline);
     }
     setState(() => _syncReadOnlySplitTotal());
@@ -951,6 +983,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
           _syncReadOnlySplitTotal();
         }
       });
+      _scheduleDraftAutoSave();
     }
   }
 
@@ -1113,7 +1146,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
       district: _districtController.text.trim(),
       state: _stateController.text.trim(),
       preferredBranch: _selectedPreferredBranch,
-      preferredSalesman: 'N/A',
+      preferredSalesman: _selectedSalesman,
       deliveryDate: _deliveryDate,
       stallPickupDate: _stallPickupDate,
       advanceText: _advanceController.text.trim(),
@@ -1181,7 +1214,8 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
         final userData = doc.data();
         final token = userData['fcm_token'] as String?;
         if (token == null || token.trim().isEmpty) {
-          debugPrint('ExpoOrderForm: Skipping expo_acc ${doc.id} (no active FCM token registered)');
+          debugPrint(
+              'ExpoOrderForm: Skipping expo_acc ${doc.id} (no active FCM token registered)');
           continue;
         }
 
@@ -1344,6 +1378,8 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
             .updateOrder(widget.existingOrder!.id, newOrder);
       } else {
         await ExpoService.instance.createOrder(newOrder);
+        _isOrderSubmitted = true;
+        _draftAutoSaveTimer?.cancel();
         await ExpoDraftService.instance.deleteDraft(_draftId);
         unawaited(_notifyExpoAccountsUsers(newOrder));
       }
@@ -1365,7 +1401,6 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
       if (mounted) setState(() => _isSaving = false);
     }
   }
-
 
   // ---------------------------------------------------------------------------
   // BUILD
@@ -1564,8 +1599,9 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
               child: SizedBox(
                 height: 50,
                 child: ElevatedButton(
-                  onPressed:
-                      _isSaving ? null : (isLast ? () => _submitOrder() : _goNext),
+                  onPressed: _isSaving
+                      ? null
+                      : (isLast ? () => _submitOrder() : _goNext),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: isLast ? primaryGreen : primaryBlue,
                     shape: RoundedRectangleBorder(
@@ -1807,6 +1843,28 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
             hint: 'Type number to search / auto-fill...',
             icon: Icons.phone_rounded,
             isDark: isDark,
+          ).copyWith(
+            suffixIcon: _isCustomerPrefilled
+                ? null
+                : IconButton(
+                    tooltip: 'Paste phone number',
+                    icon: const Icon(Icons.content_paste_rounded,
+                        color: primaryBlue, size: 20),
+                    onPressed: () async {
+                      final data =
+                          await Clipboard.getData(Clipboard.kTextPlain);
+                      final raw = data?.text ?? '';
+                      final digits = raw.replaceAll(RegExp(r'\D'), '');
+                      if (digits.isEmpty) return;
+                      final last10 = digits.length > 10
+                          ? digits.substring(digits.length - 10)
+                          : digits;
+                      controller.text = last10;
+                      controller.selection =
+                          TextSelection.collapsed(offset: last10.length);
+                      _scheduleDraftAutoSave();
+                    },
+                  ),
           ),
         );
       },
@@ -2605,17 +2663,17 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
                     : 'Total Advance & Split Payment')
                 : 'Advance & Balance',
             icon: Icons.account_balance_wallet_rounded,
-            trailing: (_isCustomerPrefilled &&
-                    _existingCustomerTotalAdvance != null)
-                ? Text(
-                    '(Advance Given : ₹${_existingCustomerTotalAdvance!.toStringAsFixed(2)})',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: primaryGreen,
-                    ),
-                  )
-                : null,
+            trailing:
+                (_isCustomerPrefilled && _existingCustomerTotalAdvance != null)
+                    ? Text(
+                        '(Advance Given : ₹${_existingCustomerTotalAdvance!.toStringAsFixed(2)})',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: primaryGreen,
+                        ),
+                      )
+                    : null,
             child: _buildAdvanceSection(isDark),
           ),
         ],
@@ -2630,8 +2688,8 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
               decoration: InputDecoration(
                 labelText: 'Received Amount (₹)',
                 hintText: _grandTotal.toStringAsFixed(2),
-                prefixIcon: const Icon(Icons.payments_rounded,
-                    color: primaryGreen),
+                prefixIcon:
+                    const Icon(Icons.payments_rounded, color: primaryGreen),
                 filled: true,
                 fillColor: isDark ? const Color(0xFF0F243E) : Colors.white,
                 border: OutlineInputBorder(
@@ -3654,8 +3712,7 @@ class _CachedAutocompleteFieldState extends State<_CachedAutocompleteField> {
           child: CompositedTransformFollower(
             link: _layerLink,
             showWhenUnlinked: false,
-            targetAnchor:
-                showAbove ? Alignment.topLeft : Alignment.bottomLeft,
+            targetAnchor: showAbove ? Alignment.topLeft : Alignment.bottomLeft,
             followerAnchor:
                 showAbove ? Alignment.bottomLeft : Alignment.topLeft,
             offset: Offset(0, showAbove ? -6 : 6),
@@ -3886,8 +3943,7 @@ class _CustomAnimatedDropdownState extends State<_CustomAnimatedDropdown> {
                   ? Container(
                       margin: const EdgeInsets.only(top: 6),
                       decoration: BoxDecoration(
-                        color:
-                            isDark ? const Color(0xFF1E293B) : Colors.white,
+                        color: isDark ? const Color(0xFF1E293B) : Colors.white,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: primaryBlue.withValues(alpha: 0.25),
@@ -3909,9 +3965,8 @@ class _CustomAnimatedDropdownState extends State<_CustomAnimatedDropdown> {
                           itemCount: widget.items.length,
                           separatorBuilder: (_, __) => Divider(
                             height: 1,
-                            color: isDark
-                                ? Colors.white12
-                                : Colors.grey.shade200,
+                            color:
+                                isDark ? Colors.white12 : Colors.grey.shade200,
                           ),
                           itemBuilder: (context, index) {
                             final item = widget.items[index];

@@ -668,7 +668,8 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
             ),
           OutlinedButton.icon(
             onPressed: () async {
-              await ExpoPdfService.instance.exportOrderPdf(order);
+              await ExpoPdfService.instance
+                  .sendOrderPdfToWhatsApp(context, order);
             },
             icon: const Icon(Icons.picture_as_pdf_rounded,
                 size: 16, color: Colors.deepPurple),

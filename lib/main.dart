@@ -133,13 +133,6 @@ void main() async {
       debugPrint('Channel migration error/timeout: $e');
     }
     try {
-      await NotificationPermissionService.instance
-          .requestNotificationPermission()
-          .timeout(const Duration(seconds: 30));
-    } catch (e) {
-      debugPrint('Notification permission error: $e');
-    }
-    try {
       await _setupFirebaseMessaging().timeout(const Duration(seconds: 15));
     } catch (e) {
       debugPrint('FirebaseMessaging setup error: $e');
@@ -152,15 +145,10 @@ void main() async {
   });
 }
 
-/// Setup FCM permissions and foreground listeners
+/// Setup FCM foreground listeners
 Future<void> _setupFirebaseMessaging() async {
-  final messaging = FirebaseMessaging.instance;
-  await messaging.requestPermission(
-    alert: true,
-    badge: true,
-    sound: true,
-    provisional: false,
-  );
+  // Notification permissions are requested sequentially in SplashScreen._requestAllPermissions()
+  // to avoid overlapping permission dialogs on fresh install.
 
   // Foreground notification handler: display banner via awesome_notifications
   FirebaseMessaging.onMessage.listen((RemoteMessage message) {

@@ -1,5 +1,11 @@
 import 'dart:io';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'
+    show
+        rootBundle,
+        MethodChannel,
+        FilteringTextInputFormatter,
+        LengthLimitingTextInputFormatter;
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
@@ -20,7 +26,11 @@ class ExpoPdfService {
   static const PdfColor _colorDarkText = PdfColor.fromInt(0xFF111827);
   static const PdfColor _colorGreyText = PdfColor.fromInt(0xFF6B7280);
 
-  Future<File> exportOrderPdf(ExpoOrder order, {Exhibition? exhibition}) async {
+  static const MethodChannel _waChannel =
+      MethodChannel('com.mtc.mtcsync/whatsapp');
+
+  Future<File> exportOrderPdf(ExpoOrder order,
+      {Exhibition? exhibition, bool shareSheet = true}) async {
     final pdf = pw.Document();
 
     pw.MemoryImage? logoImage;
@@ -124,12 +134,14 @@ class ExpoPdfService {
                   flex: 6,
                   child: pw.Column(
                     children: [
-                      _buildInfoRow('SHOP NAME', order.shopName, _colorLimeGreen),
+                      _buildInfoRow(
+                          'SHOP NAME', order.shopName, _colorLimeGreen),
                       _buildInfoRow(
                           'CUSTOMER NAME', order.customerName, _colorLimeGreen),
                       _buildInfoRow('PHONE NO.', order.phone, _colorLimeGreen),
                       _buildInfoRow('PLACE', order.place, _colorLimeGreen),
-                      _buildInfoRow('DISTRICT', order.district, _colorLimeGreen),
+                      _buildInfoRow(
+                          'DISTRICT', order.district, _colorLimeGreen),
                       _buildInfoRow('STATE', order.state, _colorLimeGreen),
                       _buildInfoRow(
                           'SALES REP.', order.createdUserName, _colorLimeGreen),
@@ -143,11 +155,16 @@ class ExpoPdfService {
                   child: pw.Column(
                     children: [
                       if (logoImage != null)
-                        pw.Image(logoImage, height: 48, fit: pw.BoxFit.contain),
+                        pw.Container(
+                          height: 48,
+                          width: double.infinity,
+                          alignment: pw.Alignment.center,
+                          child: pw.Image(logoImage, fit: pw.BoxFit.contain),
+                        ),
                       if (exhibitionName.isNotEmpty) ...[
                         pw.SizedBox(height: 2),
                         pw.Text(
-                          exhibitionName.toUpperCase(),
+                          _breakLongWords(exhibitionName.toUpperCase(), 24),
                           textAlign: pw.TextAlign.center,
                           style: pw.TextStyle(
                             fontSize: 8,
@@ -274,14 +291,17 @@ class ExpoPdfService {
             pw.SizedBox(height: 8),
 
             // 4. Totals Box on Right
-            pw.Row(
-              children: [
-                pw.Expanded(flex: 5, child: pw.SizedBox()),
-                pw.Expanded(
-                  flex: 5,
-                  child: pw.Table(
+            pw.Align(
+              alignment: pw.Alignment.centerRight,
+              child: pw.SizedBox(
+                width: 280,
+                child: pw.Table(
                     border:
                         pw.TableBorder.all(color: _colorBorderGrey, width: 0.6),
+                    columnWidths: const {
+                      0: pw.FlexColumnWidth(6),
+                      1: pw.FlexColumnWidth(4),
+                    },
                     children: [
                       _buildTotalRow('Total Amount',
                           'Rs. ${tableTotalSum.toStringAsFixed(2)}', false),
@@ -295,25 +315,32 @@ class ExpoPdfService {
                         ),
                       _buildTotalRow(
                           'Grand Total',
-                          'Rs. ${(order.totalAmount + order.discountAmount).toStringAsFixed(2)}',
+                          'Rs. ${order.totalAmount.toStringAsFixed(2)}',
                           true),
                       _buildTotalRow(
                         '${order.orderType == 'Spot Delivery' ? 'Received' : 'Advance'} (${ExpoOrder.normalizePaymentMode(order.paymentMode)})',
                         'Rs. ${order.advanceAmount.toStringAsFixed(2)}',
                         false,
                       ),
+                      if (order.pickupAmount > 0)
+                        _buildTotalRow(
+                          'Pickup Paid (${ExpoOrder.normalizePaymentMode(order.pickupPaymentMode)})',
+                          'Rs. ${order.pickupAmount.toStringAsFixed(2)}',
+                          false,
+                        ),
                       if (order.discountAmount > 0)
                         _buildTotalRow(
                           'Discount',
                           '- Rs. ${order.discountAmount.toStringAsFixed(2)}',
                           false,
                         ),
-                      _buildTotalRow('Balance Amount',
-                          'Rs. ${order.balanceAmount.toStringAsFixed(2)}', true),
+                      _buildTotalRow(
+                          'Balance Amount',
+                          'Rs. ${order.balanceAmount.toStringAsFixed(2)}',
+                          true),
                     ],
                   ),
                 ),
-              ],
             ),
           ];
         },
@@ -343,13 +370,13 @@ class ExpoPdfService {
                 children: [
                   pw.Text(
                     'Page ${context.pageNumber} of ${context.pagesCount}',
-                    style:
-                        const pw.TextStyle(fontSize: 7.5, color: _colorGreyText),
+                    style: const pw.TextStyle(
+                        fontSize: 7.5, color: _colorGreyText),
                   ),
                   pw.Text(
                     'Generated on: ${DateFormat("dd/MM/yyyy hh:mm a").format(DateTime.now())}',
-                    style:
-                        const pw.TextStyle(fontSize: 7.5, color: _colorGreyText),
+                    style: const pw.TextStyle(
+                        fontSize: 7.5, color: _colorGreyText),
                   ),
                 ],
               ),
@@ -370,8 +397,108 @@ class ExpoPdfService {
     final fileName = '$safeShop$billPart $safeType $dateStr.pdf';
     final file = File('${dir.path}/$fileName');
     await file.writeAsBytes(bytes);
-    await Share.shareXFiles([XFile(file.path)]);
+    if (shareSheet) {
+      await Share.shareXFiles([XFile(file.path)]);
+    }
     return file;
+  }
+
+  /// Asks for the customer's WhatsApp number (prefilled with the order's phone,
+  /// editable), then opens WhatsApp directly on that chat with the PDF attached.
+  Future<void> sendOrderPdfToWhatsApp(
+    BuildContext context,
+    ExpoOrder order, {
+    Exhibition? exhibition,
+  }) async {
+    final controller = TextEditingController(
+      text: order.phone.replaceAll(RegExp(r'\D'), ''),
+    );
+    final formKey = GlobalKey<FormState>();
+    final phone = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Share PDF on WhatsApp'),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.phone,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(12),
+            ],
+            decoration: const InputDecoration(
+              labelText: 'WhatsApp Number',
+              prefixText: '+91 ',
+              prefixIcon: Icon(Icons.phone_rounded, color: Color(0xFF2E7D32)),
+            ),
+            validator: (v) {
+              final d = (v ?? '').trim();
+              if (d.length < 10) return 'Enter a valid 10 digit number';
+              return null;
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF2E7D32),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.of(ctx).pop(controller.text.trim());
+              }
+            },
+            icon: const Icon(Icons.send_rounded, size: 18),
+            label: const Text('Send'),
+          ),
+        ],
+      ),
+    );
+    if (phone == null || phone.isEmpty) return;
+
+    final full = phone.length == 10 ? '91$phone' : phone;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final file = await exportOrderPdf(order,
+          exhibition: exhibition, shareSheet: false);
+      final ok = await _waChannel.invokeMethod<bool>('shareFile', {
+        'phone': full,
+        'path': file.path,
+        'text': 'Order bill - ${order.shopName}',
+      });
+      if (ok != true) {
+        await Share.shareXFiles([XFile(file.path)]);
+      }
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Could not open WhatsApp: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
+  }
+
+  /// The PDF layout engine cannot wrap a single very long word and asserts when
+  /// it overflows a flex child, so long unbroken tokens get soft break spaces.
+  String _breakLongWords(String text, int maxLen) {
+    return text.split(' ').map((w) {
+      if (w.length <= maxLen) return w;
+      final buf = StringBuffer();
+      for (var i = 0; i < w.length; i += maxLen) {
+        if (i > 0) buf.write(' ');
+        buf.write(
+            w.substring(i, i + maxLen > w.length ? w.length : i + maxLen));
+      }
+      return buf.toString();
+    }).join(' ');
   }
 
   pw.Widget _buildInfoRow(String label, String value, PdfColor labelColor,
@@ -382,7 +509,8 @@ class ExpoPdfService {
         children: [
           pw.Container(
             width: labelWidth,
-            padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 2.5),
+            padding:
+                const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 2.5),
             decoration: pw.BoxDecoration(
               color: labelColor,
               borderRadius: const pw.BorderRadius.all(pw.Radius.circular(2)),
@@ -406,7 +534,7 @@ class ExpoPdfService {
                 borderRadius: const pw.BorderRadius.all(pw.Radius.circular(2)),
               ),
               child: pw.Text(
-                value.toUpperCase(),
+                _breakLongWords(value.toUpperCase(), 16),
                 style: pw.TextStyle(
                   fontSize: 9,
                   fontWeight: pw.FontWeight.bold,
@@ -538,7 +666,8 @@ class ExpoPdfService {
           children: List.generate(5, (c) {
             final b = allBranches[i + c];
             return pw.Padding(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+              padding:
+                  const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 2),
               child: pw.Column(
                 children: [
                   pw.Text(

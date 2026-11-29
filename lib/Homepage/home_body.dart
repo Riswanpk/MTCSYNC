@@ -47,6 +47,7 @@ import '../Expo/Accounts/expo_accounts_page.dart';
 import '../Expo/Accounts/expo_accounts_dashboard_page.dart';
 import '../Expo/Accounts/expo_todays_collection_page.dart';
 import '../Expo/Admin/post_expo_page.dart';
+import '../Expo/Admin/expo_customers_page.dart';
 import '../Expo/Accounts/BranchAccounts/accounts_expo_orders_page.dart';
 import '../Expo/Coupons/expo_coupons_page.dart';
 import '../Expo/Manager/expo_manager_assign_page.dart';
@@ -834,7 +835,7 @@ class _HomeButtonsContainerState extends State<HomeButtonsContainer> {
           onTap: () {
             Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) => const ExpoCouponsPage(),
+                builder: (_) => const ExpoCouponsPage(isAdmin: true),
               ),
             );
           },
@@ -856,6 +857,20 @@ class _HomeButtonsContainerState extends State<HomeButtonsContainer> {
           color: primaryGreen,
           textColor: Colors.white,
           icon: Icons.analytics_rounded,
+        ),
+      if (role == 'admin')
+        NeumorphicButton(
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const ExpoCustomersPage(),
+              ),
+            );
+          },
+          text: 'Expo Customers',
+          color: primaryBlue,
+          textColor: Colors.white,
+          icon: Icons.people_alt_rounded,
         ),
       if (role == 'manager' || role == 'asst_manager')
         NeumorphicButton(

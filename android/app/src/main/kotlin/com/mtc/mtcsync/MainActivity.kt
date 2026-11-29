@@ -17,6 +17,45 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.mtc.mtcsync/whatsapp").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "shareFile" -> {
+                    try {
+                        val phone = call.argument<String>("phone") ?: ""
+                        val path = call.argument<String>("path") ?: ""
+                        val text = call.argument<String>("text") ?: ""
+                        val file = java.io.File(path)
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            this, "$packageName.wa_share_provider", file
+                        )
+                        val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
+                        var launched = false
+                        for (pkg in packages) {
+                            val installed = try {
+                                packageManager.getPackageInfo(pkg, 0); true
+                            } catch (e: Exception) { false }
+                            if (!installed) continue
+                            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "application/pdf"
+                                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                putExtra(android.content.Intent.EXTRA_TEXT, text)
+                                putExtra("jid", "$phone@s.whatsapp.net")
+                                setPackage(pkg)
+                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(intent)
+                            launched = true
+                            break
+                        }
+                        result.success(launched)
+                    } catch (e: Exception) {
+                        result.error("WA_ERROR", e.message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "getInitialDeepLink" -> {

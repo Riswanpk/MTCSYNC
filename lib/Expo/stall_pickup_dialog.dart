@@ -258,7 +258,18 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
           return;
         }
       } else {
-        payable = _round2((balance - _pickupDiscount).clamp(0.0, balance));
+        final recText = _receivedController.text.trim();
+        final recVal = recText.isEmpty
+            ? balance
+            : _round2(double.tryParse(recText) ?? 0.0);
+        if (recVal <= 0 || recVal > balance + 0.01) {
+          setState(() {
+            _errorText =
+                'Received amount must be between ₹0.01 and ₹${balance.toStringAsFixed(2)}';
+          });
+          return;
+        }
+        payable = recVal;
         if (_selectedMode == 'Cash') {
           pickupCash = payable;
         } else {
@@ -345,6 +356,7 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
     final String onlineLabel = ExpoOrder.onlineLabelForMode(_selectedMode);
     final numFormatters = [
       FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+      _MaxAmountFormatter(_balanceDue),
     ];
 
     return Scaffold(
@@ -738,5 +750,24 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
         ),
       ],
     );
+  }
+}
+
+class _MaxAmountFormatter extends TextInputFormatter {
+  final double maxAmount;
+  const _MaxAmountFormatter(this.maxAmount);
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text.trim();
+    if (text.isEmpty || text == '.') return newValue;
+    final val = double.tryParse(text);
+    if (val == null || val > maxAmount + 0.001) {
+      return oldValue;
+    }
+    return newValue;
   }
 }

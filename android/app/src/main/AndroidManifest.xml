@@ -54,6 +54,16 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.wa_share_provider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/wa_share_paths" />
+        </provider>
+
         <!-- Google Sign-In is not used; remove the transitive activity that crashes (NPE) when launched without proper state -->
         <activity
             android:name="com.google.android.gms.auth.api.signin.internal.SignInHubActivity"

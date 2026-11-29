@@ -783,8 +783,10 @@ class ExpoOrder {
       hasCashComponent && totalCashCollected > 0;
 
   bool get requiresOnlineVerification =>
-      modeRequiresReceipt(paymentMode) &&
-      (effectiveOnlineAmount > 0 || effectivePickupOnlineAmount > 0);
+      (modeRequiresReceipt(paymentMode) && effectiveOnlineAmount > 0) ||
+      (pickupPaymentMode != null &&
+          modeRequiresReceipt(pickupPaymentMode!) &&
+          effectivePickupOnlineAmount > 0);
 
   bool get isCashPartVerified =>
       status == 'Completed' || cashVerified || !requiresCashVerification;
@@ -1251,6 +1253,27 @@ class ExpoService {
     await _table(_ordersTable).update(row).eq('id', orderId);
   }
 
+  /// Updates customer details across one or more expo orders.
+  Future<void> updateCustomerDetailsForOrders(
+    List<String> orderIds, {
+    required String phone,
+    required String shopName,
+    required String customerName,
+    required String place,
+    required String district,
+    required String state,
+  }) async {
+    if (orderIds.isEmpty) return;
+    await _table(_ordersTable).update({
+      'phone': phone.trim(),
+      'shop_name': shopName.trim(),
+      'customer_name': customerName.trim(),
+      'place': place.trim(),
+      'district': district.trim(),
+      'state': state.trim(),
+    }).inFilter('id', orderIds);
+  }
+
   /// Fetches a single order by ID, or null if not found.
   Future<ExpoOrder?> getOrderById(String orderId) async {
     try {
@@ -1307,14 +1330,43 @@ class ExpoService {
     }
 
     if (completeImmediately) {
+      final verifier = await _currentVerifierInfo();
       payload['status'] = 'Completed';
       payload['completed_at'] = now;
+      if (verifier['uid']!.isNotEmpty) {
+        payload['verified_by_id'] = verifier['uid'];
+        payload['verified_by_name'] = verifier['name'];
+      }
+      if (pickupCashAmount > 0) {
+        payload['cash_verified'] = true;
+        payload['cash_verified_by_id'] = verifier['uid'];
+        payload['cash_verified_by_name'] = verifier['name'];
+        payload['cash_verified_at'] = now;
+      }
+      if (pickupOnlineAmount > 0) {
+        payload['online_verified'] = true;
+        payload['online_verified_by_id'] = verifier['uid'];
+        payload['online_verified_by_name'] = verifier['name'];
+        payload['online_verified_at'] = now;
+      }
       payload['claimed_by_id'] = null;
       payload['claimed_by_name'] = null;
       payload['claimed_at'] = null;
     } else {
       payload['status'] = 'Pending Verification';
       payload['completed_at'] = null;
+      if (pickupCashAmount > 0) {
+        payload['cash_verified'] = false;
+        payload['cash_verified_by_id'] = null;
+        payload['cash_verified_by_name'] = null;
+        payload['cash_verified_at'] = null;
+      }
+      if (pickupOnlineAmount > 0) {
+        payload['online_verified'] = false;
+        payload['online_verified_by_id'] = null;
+        payload['online_verified_by_name'] = null;
+        payload['online_verified_at'] = null;
+      }
       payload['claimed_by_id'] = null;
       payload['claimed_by_name'] = null;
       payload['claimed_at'] = null;

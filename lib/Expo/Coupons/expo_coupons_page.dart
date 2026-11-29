@@ -4,7 +4,9 @@ import '../expo_service.dart';
 import 'expo_coupon_manage_page.dart';
 
 class ExpoCouponsPage extends StatefulWidget {
-  const ExpoCouponsPage({super.key});
+  final bool isAdmin;
+
+  const ExpoCouponsPage({super.key, this.isAdmin = false});
 
   @override
   State<ExpoCouponsPage> createState() => _ExpoCouponsPageState();
@@ -1466,7 +1468,8 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  if (group.couponsTaken > 0 &&
+                  if (widget.isAdmin &&
+                      group.couponsTaken > 0 &&
                       (_couponSerialsByKey[group.customerKey] ?? []).isNotEmpty)
                     IconButton(
                       tooltip: 'Remove Coupons',
@@ -1477,8 +1480,9 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
                       color: Colors.redAccent,
                     ),
                   const SizedBox(width: 4),
-                  if ((_couponSerialsByKey[group.customerKey] ?? [])
-                      .any(_isIssuedToday)) ...[
+                  if (widget.isAdmin &&
+                      (_couponSerialsByKey[group.customerKey] ?? [])
+                          .any(_isIssuedToday)) ...[
                     OutlinedButton.icon(
                       onPressed: () =>
                           _openCouponManagePage(group, CouponManageMode.edit),
@@ -1527,8 +1531,9 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
                     )
                   else
                     ElevatedButton.icon(
-                      onPressed: (_couponSerialsByKey[group.customerKey] ?? [])
-                              .isNotEmpty
+                      onPressed: (widget.isAdmin &&
+                              (_couponSerialsByKey[group.customerKey] ?? [])
+                                  .isNotEmpty)
                           ? () => _openCouponManagePage(
                               group, CouponManageMode.remove)
                           : null,
