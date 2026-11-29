@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
@@ -30,6 +31,40 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
   String? _currentUserId;
   String? _userRole;
   bool _isLoadingUser = true;
+
+  final TextEditingController _searchController = TextEditingController();
+  final ValueNotifier<String> _searchQueryNotifier = ValueNotifier<String>('');
+  Timer? _searchDebounce;
+
+  void _onSearchChanged(String v) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 600), () {
+      _searchQueryNotifier.value = v;
+    });
+  }
+
+  void _resetSearch() {
+    _searchDebounce?.cancel();
+    if (_searchController.text.isNotEmpty) {
+      _searchController.clear();
+    }
+    if (_searchQueryNotifier.value.isNotEmpty) {
+      _searchQueryNotifier.value = '';
+    }
+  }
+
+  bool _matchesOrderSearch(ExpoOrder order, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final qBill = q.startsWith('#') ? q.substring(1).trim() : q;
+    if (order.phone.toLowerCase().contains(q)) return true;
+    if (qBill.isNotEmpty &&
+        order.billNumber != null &&
+        order.billNumber.toString().contains(qBill)) {
+      return true;
+    }
+    return false;
+  }
 
   @override
   void initState() {
@@ -990,7 +1025,8 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
                     }).toList(),
                   ),
               ],
-              bottom: const TabBar(
+              bottom: TabBar(
+                onTap: (_) => _resetSearch(),
                 isScrollable: true,
                 tabAlignment: TabAlignment.start,
                 indicatorColor: primaryGreen,
@@ -1079,6 +1115,52 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
                   ),
 
                 // Orders Tabs
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                  child: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _searchController,
+                    builder: (context, value, _) {
+                      return TextField(
+                        controller: _searchController,
+                        onChanged: _onSearchChanged,
+                        decoration: InputDecoration(
+                          hintText: 'Search by phone or bill no...',
+                          prefixIcon: const Icon(Icons.search_rounded,
+                              color: primaryBlue, size: 20),
+                          suffixIcon: value.text.isNotEmpty
+                              ? IconButton(
+                                  icon:
+                                      const Icon(Icons.clear_rounded, size: 18),
+                                  onPressed: _resetSearch,
+                                )
+                              : null,
+                          filled: true,
+                          fillColor:
+                              isDark ? const Color(0xFF0F243E) : Colors.white,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: isDark
+                                  ? Colors.white12
+                                  : primaryBlue.withValues(alpha: 0.2),
+                            ),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: isDark
+                                  ? Colors.white12
+                                  : primaryBlue.withValues(alpha: 0.2),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
                 Expanded(
                   child: StreamBuilder<List<ExpoOrder>>(
                     stream: ExpoService.instance
@@ -1101,52 +1183,60 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
                                   (o.status == 'Completed' &&
                                       o.wasHandledByUser(currentUserId)))
                               .toList();
-                      final pendingOrders = visibleOrders
-                          .where((o) =>
-                              (o.status == 'Pending' ||
-                                  o.status == 'Pending Verification') &&
-                              o.orderType != 'Stall Delivery')
-                          .toList();
-                      final completedOrders = visibleOrders
-                          .where((o) =>
-                              o.status == 'Completed' &&
-                              o.orderType != 'Stall Delivery')
-                          .toList();
-                      final stallOrders = visibleOrders
-                          .where((o) => o.orderType == 'Stall Delivery')
-                          .toList()
-                        ..sort((a, b) {
-                          final aPicked =
-                              a.stallPickupStatus == 'Picked Up' ? 1 : 0;
-                          final bPicked =
-                              b.stallPickupStatus == 'Picked Up' ? 1 : 0;
-                          if (aPicked != bPicked) {
-                            return aPicked.compareTo(bPicked);
-                          }
-                          final aVerified = a.status == 'Completed' ? 1 : 0;
-                          final bVerified = b.status == 'Completed' ? 1 : 0;
-                          return aVerified.compareTo(bVerified);
-                        });
+                      return ValueListenableBuilder<String>(
+                        valueListenable: _searchQueryNotifier,
+                        builder: (context, query, _) {
+                          final searchedOrders = visibleOrders
+                              .where((o) => _matchesOrderSearch(o, query))
+                              .toList();
+                          final pendingOrders = searchedOrders
+                              .where((o) =>
+                                  (o.status == 'Pending' ||
+                                      o.status == 'Pending Verification') &&
+                                  o.orderType != 'Stall Delivery')
+                              .toList();
+                          final completedOrders = searchedOrders
+                              .where((o) =>
+                                  o.status == 'Completed' &&
+                                  o.orderType != 'Stall Delivery')
+                              .toList();
+                          final stallOrders = searchedOrders
+                              .where((o) => o.orderType == 'Stall Delivery')
+                              .toList()
+                            ..sort((a, b) {
+                              final aPicked =
+                                  a.stallPickupStatus == 'Picked Up' ? 1 : 0;
+                              final bPicked =
+                                  b.stallPickupStatus == 'Picked Up' ? 1 : 0;
+                              if (aPicked != bPicked) {
+                                return aPicked.compareTo(bPicked);
+                              }
+                              final aVerified = a.status == 'Completed' ? 1 : 0;
+                              final bVerified = b.status == 'Completed' ? 1 : 0;
+                              return aVerified.compareTo(bVerified);
+                            });
 
-                      return TabBarView(
-                        children: [
-                          _buildOrdersList(
-                            pendingOrders,
-                            isDark,
-                            tabName: 'Pending',
-                          ),
-                          _buildOrdersList(
-                            completedOrders,
-                            isDark,
-                            tabName: 'Completed',
-                          ),
-                          _buildOrdersList(
-                            stallOrders,
-                            isDark,
-                            tabName: 'STALL',
-                          ),
-                          _buildDraftsList(currentEx, isDark),
-                        ],
+                          return TabBarView(
+                            children: [
+                              _buildOrdersList(
+                                pendingOrders,
+                                isDark,
+                                tabName: 'Pending',
+                              ),
+                              _buildOrdersList(
+                                completedOrders,
+                                isDark,
+                                tabName: 'Completed',
+                              ),
+                              _buildOrdersList(
+                                stallOrders,
+                                isDark,
+                                tabName: 'STALL',
+                              ),
+                              _buildDraftsList(currentEx, isDark),
+                            ],
+                          );
+                        },
                       );
                     },
                   ),

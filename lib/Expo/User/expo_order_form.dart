@@ -51,6 +51,7 @@ class _ItemRowData {
   /// Saved items are shown as a compact summary tile (tap edit to reopen).
   bool isSaved = false;
   int gstType = 0; // 0 = EXCLUDE, 1 = INCLUDE
+  bool isMtcPrefilled = false;
   double baseGst = 0.0;
   double gstAboveThreshold = 0.0;
   double gstThreshold = 0.0;
@@ -557,6 +558,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
             gstAboveThreshold: item.gstAboveThreshold,
           );
           item.gstController.text = _ItemRowData.formatGstNum(effectiveGst);
+          item.isMtcPrefilled = true;
           item.recalculateTotal();
         });
       }
@@ -1652,6 +1654,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
                 scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 140),
                 controller: _shopNameController,
                 readOnly: _isCustomerPrefilled,
+                textInputAction: TextInputAction.next,
                 textCapitalization: TextCapitalization.words,
                 validator: (val) {
                   if (val == null || val.trim().isEmpty) {
@@ -1673,6 +1676,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
                 scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 140),
                 controller: _customerNameController,
                 readOnly: _isCustomerPrefilled,
+                textInputAction: TextInputAction.next,
                 textCapitalization: TextCapitalization.words,
                 decoration: _inputDecoration(
                   label: 'Customer Name',
@@ -1782,6 +1786,8 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
           controller: controller,
           focusNode: focusNode,
           readOnly: _isCustomerPrefilled,
+          textInputAction: TextInputAction.next,
+          onFieldSubmitted: (_) => FocusScope.of(context).nextFocus(),
           keyboardType: TextInputType.phone,
           inputFormatters: [
             FilteringTextInputFormatter.digitsOnly,
@@ -3103,6 +3109,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
                         item.rateController.clear();
                         item.gstController.clear();
                         item.gstType = 0;
+                        item.isMtcPrefilled = false;
                         item.baseGst = 0.0;
                         item.gstAboveThreshold = 0.0;
                         item.gstThreshold = 0.0;
@@ -3199,6 +3206,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
                 flex: 2,
                 child: TextFormField(
                   controller: item.mtcCodeController,
+                  readOnly: item.isMtcPrefilled,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   textInputAction: TextInputAction.next,
@@ -3231,6 +3239,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
                 flex: 3,
                 child: TextFormField(
                   controller: item.itemNameController,
+                  readOnly: item.isMtcPrefilled,
                   validator: (val) {
                     if (val == null || val.trim().isEmpty) {
                       return 'Enter name';
@@ -3310,6 +3319,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
               Expanded(
                 child: TextFormField(
                   controller: item.gstController,
+                  readOnly: item.isMtcPrefilled,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   inputFormatters: [
@@ -3342,12 +3352,14 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               InkWell(
-                onTap: () {
-                  setState(() {
-                    item.gstType = item.gstType == 0 ? 1 : 0;
-                    item.recalculateTotal();
-                  });
-                },
+                onTap: item.isMtcPrefilled
+                    ? null
+                    : () {
+                        setState(() {
+                          item.gstType = item.gstType == 0 ? 1 : 0;
+                          item.recalculateTotal();
+                        });
+                      },
                 borderRadius: BorderRadius.circular(6),
                 child: Container(
                   padding:
@@ -3729,6 +3741,8 @@ class _CachedAutocompleteFieldState extends State<_CachedAutocompleteField> {
         controller: widget.controller,
         focusNode: widget.focusNode,
         readOnly: widget.readOnly,
+        textInputAction: TextInputAction.next,
+        onFieldSubmitted: (_) => FocusScope.of(context).nextFocus(),
         textCapitalization: TextCapitalization.words,
         validator: widget.validator,
         decoration: InputDecoration(

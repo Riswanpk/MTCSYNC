@@ -212,6 +212,14 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
         return true;
       }
     }
+
+    final serials = _couponSerialsByKey[group.customerKey] ?? const [];
+    for (final item in serials) {
+      final s = (item['serial'] ?? '').toString().trim().toLowerCase();
+      if (s.isNotEmpty && s.contains(q)) {
+        return true;
+      }
+    }
     return false;
   }
 
@@ -364,6 +372,14 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
                           controller: controllers[i],
                           keyboardType: TextInputType.number,
                           maxLength: 4,
+                          textInputAction: i < controllers.length - 1
+                              ? TextInputAction.next
+                              : TextInputAction.done,
+                          onFieldSubmitted: (_) {
+                            if (i < controllers.length - 1) {
+                              FocusScope.of(ctx).nextFocus();
+                            }
+                          },
                           decoration: InputDecoration(
                             labelText: 'Coupon ${i + 1} Serial (0001-4000)',
                             counterText: '',
@@ -528,6 +544,14 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
                           controller: controllers[i],
                           keyboardType: TextInputType.number,
                           maxLength: 4,
+                          textInputAction: i < controllers.length - 1
+                              ? TextInputAction.next
+                              : TextInputAction.done,
+                          onFieldSubmitted: (_) {
+                            if (i < controllers.length - 1) {
+                              FocusScope.of(ctx).nextFocus();
+                            }
+                          },
                           decoration: InputDecoration(
                             labelText: 'Coupon ${i + 1} Serial (0001-4000)',
                             counterText: '',

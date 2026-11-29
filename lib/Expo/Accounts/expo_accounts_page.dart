@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -42,10 +43,49 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
   String? _batchClaimedUserName;
   bool _isBatchVerifying = false;
 
+  final TextEditingController _searchController = TextEditingController();
+  final ValueNotifier<String> _searchQueryNotifier = ValueNotifier<String>('');
+  Timer? _searchDebounce;
+
+  void _onSearchChanged(String v) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      _searchQueryNotifier.value = v;
+    });
+  }
+
+  void _resetSearch() {
+    _searchDebounce?.cancel();
+    if (_searchController.text.isNotEmpty) {
+      _searchController.clear();
+    }
+    if (_searchQueryNotifier.value.isNotEmpty) {
+      _searchQueryNotifier.value = '';
+    }
+  }
+
+  bool _matchesOrderSearch(ExpoOrder order, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final qBill = q.startsWith('#') ? q.substring(1).trim() : q;
+    if (order.phone.toLowerCase().contains(q)) return true;
+    if (qBill.isNotEmpty &&
+        order.billNumber != null &&
+        order.billNumber.toString().contains(qBill)) {
+      return true;
+    }
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this, initialIndex: 2);
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging) {
+        _resetSearch();
+      }
+    });
   }
 
   @override
@@ -494,14 +534,67 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
                     isDark: isDark,
                   ),
 
+                  // Search bar (resets on tab switch, debounced)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    child: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _searchController,
+                      builder: (context, value, _) {
+                        return TextField(
+                          controller: _searchController,
+                          onChanged: _onSearchChanged,
+                          decoration: InputDecoration(
+                            hintText: 'Search by phone or bill no...',
+                            prefixIcon: const Icon(Icons.search_rounded,
+                                color: primaryBlue, size: 20),
+                            suffixIcon: value.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear_rounded,
+                                        size: 18),
+                                    onPressed: _resetSearch,
+                                  )
+                                : null,
+                        filled: true,
+                        fillColor:
+                            isDark ? const Color(0xFF0F243E) : Colors.white,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: isDark
+                                ? Colors.white12
+                                : primaryBlue.withValues(alpha: 0.2),
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: isDark
+                                ? Colors.white12
+                                : primaryBlue.withValues(alpha: 0.2),
+                          ),
+                        ),
+                      ),
+                        );
+                      },
+                    ),
+                  ),
+
                   // TabBarView for the 4 tabs
                   Expanded(
-                    child: TabBarView(
-                      controller: _tabController,
-                      physics: const ClampingScrollPhysics(),
-                      children: [
-                        _ExpoOrdersTabKeepAlive(
-                          orders: spotOrders,
+                    child: ValueListenableBuilder<String>(
+                      valueListenable: _searchQueryNotifier,
+                      builder: (context, query, _) {
+                        return TabBarView(
+                          controller: _tabController,
+                          physics: const ClampingScrollPhysics(),
+                          children: [
+                            _ExpoOrdersTabKeepAlive(
+                              orders: spotOrders
+                                  .where((o) => _matchesOrderSearch(o, query))
+                                  .toList(),
                           isDark: isDark,
                           tabTitle: 'Spot Delivery',
                           isPendingTab: true,
@@ -510,7 +603,9 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
                           onToggleSelect: _toggleCashOrderSelection,
                         ),
                         _ExpoOrdersTabKeepAlive(
-                          orders: stallOrders,
+                          orders: stallOrders
+                              .where((o) => _matchesOrderSearch(o, query))
+                              .toList(),
                           isDark: isDark,
                           tabTitle: 'Stall Delivery',
                           isPendingTab: true,
@@ -519,7 +614,9 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
                           onToggleSelect: _toggleCashOrderSelection,
                         ),
                         _ExpoOrdersTabKeepAlive(
-                          orders: bookingOrders,
+                          orders: bookingOrders
+                              .where((o) => _matchesOrderSearch(o, query))
+                              .toList(),
                           isDark: isDark,
                           tabTitle: 'Booking',
                           isPendingTab: true,
@@ -528,7 +625,9 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
                           onToggleSelect: _toggleCashOrderSelection,
                         ),
                         _ExpoOrdersTabKeepAlive(
-                          orders: completedOrders,
+                          orders: completedOrders
+                              .where((o) => _matchesOrderSearch(o, query))
+                              .toList(),
                           isDark: isDark,
                           tabTitle: 'Completed',
                           isPendingTab: false,
@@ -537,6 +636,8 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
                           onToggleSelect: _toggleCashOrderSelection,
                         ),
                       ],
+                    );
+                      },
                     ),
                   ),
 
