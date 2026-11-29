@@ -835,7 +835,6 @@ class ExpoService {
   static const String _ordersTable = 'orders';
   static const String _customersTable = 'customers';
   static const String _itemsTable = 'items';
-  static const String _orderTransfersTable = 'order_transfers';
   static const String _customerCouponsTable = 'customer_coupons';
 
   final Set<String> _autoConvertedExhibitionIds = {};

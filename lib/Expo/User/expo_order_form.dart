@@ -1780,9 +1780,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
                         : null,
                     items: _salesmenForBranch,
                     onChanged: (val) {
-                      if (val != null) {
-                        setState(() => _selectedSalesman = val);
-                      }
+                      setState(() => _selectedSalesman = val);
                     },
                     label: 'Preferred Salesman',
                     hint: 'Select salesman',

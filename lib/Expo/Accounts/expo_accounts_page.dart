@@ -96,6 +96,9 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    _searchQueryNotifier.dispose();
     _selectionNotifier.dispose();
     _tabController.dispose();
     super.dispose();

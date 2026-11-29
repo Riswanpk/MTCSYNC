@@ -60,13 +60,13 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
 
   final NumberFormat _currencyFmt = NumberFormat.currency(
     locale: 'en_IN',
-    symbol: '₹',
+    symbol: 'â‚¹',
     decimalDigits: 0,
   );
 
   final NumberFormat _compactFmt = NumberFormat.compactCurrency(
     locale: 'en_IN',
-    symbol: '₹',
+    symbol: 'â‚¹',
     decimalDigits: 1,
   );
 
@@ -644,7 +644,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${ex.location} • ${DateFormat('dd MMM yyyy').format(ex.startDate)}',
+                                    '${ex.location} â€¢ ${DateFormat('dd MMM yyyy').format(ex.startDate)}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: isDark
@@ -1261,194 +1261,6 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
     }
   }
 
-  Widget _buildEmptyReportState(String msg, bool isDark) {
-    return SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 24),
-        child: Center(
-          child: Text(
-            msg,
-            style: TextStyle(color: isDark ? Colors.white54 : Colors.black54),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildReportProgressTile({
-    required String title,
-    required String subtitle,
-    required String trailingTop,
-    required String trailingBottom,
-    required double progress,
-    required Color color,
-    required bool isDark,
-  }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.06),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13.5,
-                            color: isDark ? Colors.white : Colors.black87)),
-                    const SizedBox(height: 2),
-                    Text(subtitle,
-                        style: TextStyle(
-                            fontSize: 11.5,
-                            color: isDark ? Colors.white60 : Colors.black54)),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(trailingTop,
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13.5,
-                          color: color)),
-                  Text(trailingBottom,
-                      style: TextStyle(
-                          fontSize: 11,
-                          color: isDark ? Colors.white54 : Colors.black45)),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: progress.clamp(0.0, 1.0),
-              minHeight: 6,
-              backgroundColor: color.withValues(alpha: 0.15),
-              valueColor: AlwaysStoppedAnimation<Color>(color),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPreferredSalesmanReport(List<ExpoOrder> orders, bool isDark) {
-    final Map<String, ({double total, int bills})> map = {};
-    double grandTotal = 0.0;
-    for (final o in orders) {
-      final key = o.preferredSalesman.trim().isNotEmpty
-          ? o.preferredSalesman.trim()
-          : 'Unassigned';
-      final prev = map[key] ?? (total: 0.0, bills: 0);
-      map[key] = (total: prev.total + o.totalAmount, bills: prev.bills + 1);
-      grandTotal += o.totalAmount;
-    }
-    final entries = map.entries.toList()
-      ..sort((a, b) => b.value.total.compareTo(a.value.total));
-    if (entries.isEmpty) {
-      return _buildEmptyReportState('No preferred salesman data.', isDark);
-    }
-    return SliverToBoxAdapter(
-      child: Column(
-        children: entries.map((e) {
-          final share = grandTotal > 0 ? e.value.total / grandTotal : 0.0;
-          return _buildReportProgressTile(
-            title: e.key,
-            subtitle:
-                '${e.value.bills} ${e.value.bills == 1 ? 'Bill' : 'Bills'}',
-            trailingTop: _formatMoney(e.value.total),
-            trailingBottom: '${(share * 100).toStringAsFixed(1)}%',
-            progress: share,
-            color: primaryBlue,
-            isDark: isDark,
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildAssignedDeliveryReport(List<ExpoOrder> orders, bool isDark) {
-    final bookingOrders = orders
-        .where((o) => o.orderType == 'Booking' || o.preferredSalesman.isNotEmpty)
-        .toList();
-    if (bookingOrders.isEmpty) {
-      return _buildEmptyReportState('No assigned/booking orders.', isDark);
-    }
-    final Map<String, ({int delivered, int pending, double amount})> map = {};
-    for (final o in bookingOrders) {
-      final key = o.preferredSalesman.trim().isNotEmpty
-          ? o.preferredSalesman.trim()
-          : 'Unassigned';
-      final prev = map[key] ?? (delivered: 0, pending: 0, amount: 0.0);
-      final isDone = o.status == 'Completed';
-      map[key] = (
-        delivered: prev.delivered + (isDone ? 1 : 0),
-        pending: prev.pending + (isDone ? 0 : 1),
-        amount: prev.amount + o.totalAmount,
-      );
-    }
-    final entries = map.entries.toList()
-      ..sort((a, b) => b.value.amount.compareTo(a.value.amount));
-    return SliverToBoxAdapter(
-      child: Column(
-        children: entries.map((e) {
-          final total = e.value.delivered + e.value.pending;
-          final pct = total > 0 ? e.value.delivered / total : 0.0;
-          return _buildReportProgressTile(
-            title: e.key,
-            subtitle:
-                'Delivered: ${e.value.delivered} • Pending: ${e.value.pending}',
-            trailingTop: _formatMoney(e.value.amount),
-            trailingBottom: '${(pct * 100).toStringAsFixed(0)}% done',
-            progress: pct,
-            color: primaryGreen,
-            isDark: isDark,
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildBalanceCollectionReport(List<ExpoOrder> orders, bool isDark) {
-    final dueOrders = orders.where((o) => o.balanceAmount > 0.01).toList()
-      ..sort((a, b) => b.balanceAmount.compareTo(a.balanceAmount));
-    if (dueOrders.isEmpty) {
-      return _buildEmptyReportState('No pending balance dues.', isDark);
-    }
-    final totalDue = dueOrders.fold(0.0, (acc, o) => acc + o.balanceAmount);
-    return SliverToBoxAdapter(
-      child: Column(
-        children: dueOrders.take(25).map((o) {
-          final share = totalDue > 0 ? o.balanceAmount / totalDue : 0.0;
-          return _buildReportProgressTile(
-            title: o.shopName.isNotEmpty ? o.shopName : o.customerName,
-            subtitle: 'Bill #${o.billNumber ?? '-'} • ${o.preferredBranch}',
-            trailingTop: _formatMoney(o.balanceAmount),
-            trailingBottom: 'of ${_formatMoney(o.totalAmount)}',
-            progress: share,
-            color: Colors.orange,
-            isDark: isDark,
-          );
-        }).toList(),
-      ),
-    );
-  }
 
   // ---------------------------------------------------------------------------
   // 1. BRANCHWISE AMOUNTS REPORT
@@ -1529,14 +1341,14 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
             : (grandTotal > 0 ? (item.totalAmount / grandTotal) : 0.0);
         final isEven = idx % 2 == 0;
         final unverifiedText = item.pendingAdvance > 0
-            ? ' • Unverified: ${_formatMoney(item.pendingAdvance)}'
+            ? ' â€¢ Unverified: ${_formatMoney(item.pendingAdvance)}'
             : '';
         return _buildReportRowCard(
           rank: idx + 1,
           title: item.title,
           subtitle: advanceOnly
-              ? '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Bal: ${_formatMoney(item.balanceAmount)}$unverifiedText'
-              : '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Advance: ${_formatMoney(item.advanceCollected)}$unverifiedText',
+              ? '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} â€¢ Bal: ${_formatMoney(item.balanceAmount)}$unverifiedText'
+              : '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} â€¢ Advance: ${_formatMoney(item.advanceCollected)}$unverifiedText',
           trailingTop: _formatMoney(
             advanceOnly ? item.advanceCollected : item.totalAmount,
           ),
@@ -1731,7 +1543,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Order Value: ${_formatMoney(item.totalAmount)}',
+                              '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} â€¢ Order Value: ${_formatMoney(item.totalAmount)}',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: isDark
@@ -1885,7 +1697,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                                       ),
                                       const SizedBox(width: 5),
                                       Text(
-                                        '₹${b.amount.toStringAsFixed(2)}',
+                                        'â‚¹${b.amount.toStringAsFixed(2)}',
                                         style: TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.bold,
@@ -2041,7 +1853,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Advance Collected: ${_formatMoney(item.advanceCollected)}',
+                          '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} â€¢ Advance Collected: ${_formatMoney(item.advanceCollected)}',
                           style: TextStyle(
                             fontSize: 12,
                             color: isDark
@@ -2157,62 +1969,9 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
           rank: idx + 1,
           title: item.title,
           subtitle:
-              '${item.bills} Bills • Collected: ${_formatMoney(item.advanceCollected)} • Bal: ${_formatMoney(item.balanceAmount)}',
+              '${item.bills} Bills â€¢ Collected: ${_formatMoney(item.advanceCollected)} â€¢ Bal: ${_formatMoney(item.balanceAmount)}',
           trailingTop: _formatMoney(item.totalAmount),
           trailingBottom: '${(share * 100).toStringAsFixed(1)}% of total',
-          progress: share,
-          barColor: isEven ? primaryBlue : primaryGreen,
-          isDark: isDark,
-        );
-      },
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // 5. TOP SELLING ITEMS REPORT
-  // ---------------------------------------------------------------------------
-  Widget _buildTopItemsReport(List<ExpoOrder> orders, bool isDark) {
-    final Map<String, _AggRow> map = {};
-    double grandItemRevenue = 0.0;
-
-    for (final o in orders) {
-      for (final item in o.items) {
-        final key = item.mtcCode.trim().isNotEmpty
-            ? item.mtcCode.trim().toUpperCase()
-            : item.itemName.trim().toUpperCase();
-        final label = item.itemName.trim().isNotEmpty
-            ? item.itemName.trim()
-            : item.mtcCode.trim();
-        final row = map.putIfAbsent(
-          key,
-          () => _AggRow(title: label, tag: item.mtcCode.trim()),
-        );
-        row.bills += item.qty; // Reuse bills counter for Total Qty Sold
-        row.totalAmount += item.total;
-        grandItemRevenue += item.total;
-      }
-    }
-
-    final list = map.values.toList()
-      ..sort((a, b) => b.totalAmount.compareTo(a.totalAmount));
-
-    return SliverList.separated(
-      itemCount: list.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (context, idx) {
-        final item = list[idx];
-        final share = grandItemRevenue > 0
-            ? (item.totalAmount / grandItemRevenue)
-            : 0.0;
-        final isEven = idx % 2 == 0;
-        return _buildReportRowCard(
-          rank: idx + 1,
-          title: item.tag.isNotEmpty && item.tag != item.title
-              ? '${item.title} (${item.tag})'
-              : item.title,
-          subtitle: 'Total Quantity Sold: ${item.bills} units',
-          trailingTop: _formatMoney(item.totalAmount),
-          trailingBottom: '${(share * 100).toStringAsFixed(1)}% revenue',
           progress: share,
           barColor: isEven ? primaryBlue : primaryGreen,
           isDark: isDark,
@@ -2268,7 +2027,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
           rank: idx + 1,
           title: item.title,
           subtitle:
-              '${item.bills} ${item.bills == 1 ? 'Order' : 'Orders'} • Advance: ${_formatMoney(item.advanceCollected)}',
+              '${item.bills} ${item.bills == 1 ? 'Order' : 'Orders'} â€¢ Advance: ${_formatMoney(item.advanceCollected)}',
           trailingTop: _formatMoney(item.totalAmount),
           trailingBottom: '${(share * 100).toStringAsFixed(1)}% of expo',
           progress: share,
@@ -2323,7 +2082,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
           rank: idx + 1,
           title: item.title,
           subtitle:
-              '${item.bills} ${item.bills == 1 ? 'Order' : 'Orders'} • Advance: ${_formatMoney(item.advanceCollected)}',
+              '${item.bills} ${item.bills == 1 ? 'Order' : 'Orders'} â€¢ Advance: ${_formatMoney(item.advanceCollected)}',
           trailingTop: _formatMoney(item.totalAmount),
           trailingBottom: '${(share * 100).toStringAsFixed(1)}% share',
           progress: share,
@@ -2541,7 +2300,6 @@ class _KpiMetricCard extends StatelessWidget {
   final String subtitle;
   final IconData icon;
   final Color accentColor;
-  final bool isHighlight;
   final bool isDark;
 
   const _KpiMetricCard({
@@ -2550,85 +2308,11 @@ class _KpiMetricCard extends StatelessWidget {
     required this.subtitle,
     required this.icon,
     required this.accentColor,
-    this.isHighlight = false,
     required this.isDark,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (isHighlight) {
-      return Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: accentColor == primaryBlue
-                ? const [Color(0xFF005BAC), Color(0xFF003F7A)]
-                : const [Color(0xFF7CB532), Color(0xFF5D8E1E)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: accentColor.withValues(alpha: 0.28),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white70,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(icon, size: 16, color: Colors.white),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10.5, color: Colors.white70),
-            ),
-          ],
-        ),
-      );
-    }
-
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(

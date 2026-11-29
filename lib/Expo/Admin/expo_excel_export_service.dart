@@ -45,6 +45,8 @@ class ExpoExcelExportService {
     'Payment Mode',
     'Cash Amount',
     'Online Amount',
+    'Cash Verified',
+    'Online Verified',
     'Delivery / Pickup Date',
     'Stall Status',
     'Notes',
@@ -253,9 +255,23 @@ class ExpoExcelExportService {
     sheet.getRangeByIndex(row, 29).setText(paymentModeDisplay);
     sheet.getRangeByIndex(row, 30).setNumber(totalCash);
     sheet.getRangeByIndex(row, 31).setNumber(totalOnline);
-    sheet.getRangeByIndex(row, 32).setText(targetDateStr);
-    sheet.getRangeByIndex(row, 33).setText(stallStatusStr);
-    sheet.getRangeByIndex(row, 34).setText(order.notes);
+    sheet.getRangeByIndex(row, 32).setText(
+          order.requiresCashVerification
+              ? (order.isCashPartVerified
+                  ? 'Yes${(order.cashVerifiedByName ?? '').isNotEmpty ? ' (${order.cashVerifiedByName})' : ''}'
+                  : 'Pending')
+              : 'N/A',
+        );
+    sheet.getRangeByIndex(row, 33).setText(
+          order.requiresOnlineVerification
+              ? (order.isOnlinePartVerified
+                  ? 'Yes${(order.onlineVerifiedByName ?? '').isNotEmpty ? ' (${order.onlineVerifiedByName})' : ''}'
+                  : 'Pending')
+              : 'N/A',
+        );
+    sheet.getRangeByIndex(row, 34).setText(targetDateStr);
+    sheet.getRangeByIndex(row, 35).setText(stallStatusStr);
+    sheet.getRangeByIndex(row, 36).setText(order.notes);
 
     const moneyCols = {19, 22, 23, 24, 25, 26, 27, 28, 30, 31};
     for (int col = 1; col <= _headers.length; col++) {

@@ -79,6 +79,14 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
     _initUser();
   }
 
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    _searchQueryNotifier.dispose();
+    super.dispose();
+  }
+
   Future<void> _initUser() async {
     try {
       final cache = UserCacheService.instance;
