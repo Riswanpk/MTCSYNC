@@ -68,13 +68,22 @@ class _ExpoOrderDetailPageState extends State<ExpoOrderDetailPage> {
     }
   }
 
-  Future<void> _verifyOrder() async {
+  Future<void> _verifyOrderPart({
+    required bool verifyCash,
+    required bool verifyOnline,
+    required String actionLabel,
+  }) async {
+    final willComplete = (verifyCash || _currentOrder.isCashPartVerified) &&
+        (verifyOnline || _currentOrder.isOnlinePartVerified);
+
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Verify Order?'),
+        title: Text('Verify $actionLabel?'),
         content: Text(
-          'Are you sure you want to verify order for "${_currentOrder.shopName}" (${_currentOrder.paymentMode})? This will move the order to Completed.',
+          willComplete
+              ? 'Are you sure you want to verify $actionLabel for "${_currentOrder.shopName}"? This will mark the order as Completed.'
+              : 'Confirm that you have verified $actionLabel for "${_currentOrder.shopName}". The remaining payment part will stay pending verification.',
         ),
         actions: [
           TextButton(
@@ -97,21 +106,37 @@ class _ExpoOrderDetailPageState extends State<ExpoOrderDetailPage> {
 
     setState(() => _isVerifying = true);
     try {
-      await ExpoService.instance.updateOrderStatus(_currentOrder.id, 'Completed');
+      final updated = await ExpoService.instance.verifyOrderPart(
+        order: _currentOrder,
+        verifyCash: verifyCash,
+        verifyOnline: verifyOnline,
+      );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Order "${_currentOrder.shopName}" verified successfully!'),
-            backgroundColor: primaryGreen,
-          ),
-        );
-        Navigator.of(context).pop(true);
+        setState(() => _currentOrder = updated);
+        if (updated.status == 'Completed') {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content:
+                  Text('Order "${_currentOrder.shopName}" verified successfully!'),
+              backgroundColor: primaryGreen,
+            ),
+          );
+          Navigator.of(context).pop(true);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  '$actionLabel verified! Other payment part is still pending verification.'),
+              backgroundColor: primaryBlue,
+            ),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to verify order: $e'),
+            content: Text('Failed to verify $actionLabel: $e'),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -590,24 +615,89 @@ class _ExpoOrderDetailPageState extends State<ExpoOrderDetailPage> {
                           border: Border.all(
                               color: primaryBlue.withValues(alpha: 0.25)),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Cash: ₹${order.effectiveCashAmount.toStringAsFixed(2)}',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.bold,
-                                color: primaryGreen,
-                              ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Cash: ₹${order.effectiveCashAmount.toStringAsFixed(2)}',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: primaryGreen,
+                                  ),
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      order.isCashPartVerified
+                                          ? Icons.check_circle_rounded
+                                          : Icons.hourglass_top_rounded,
+                                      size: 14,
+                                      color: order.isCashPartVerified
+                                          ? primaryGreen
+                                          : Colors.orange.shade800,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      order.isCashPartVerified
+                                          ? 'Verified${(order.cashVerifiedByName ?? '').isNotEmpty ? ' by ${order.cashVerifiedByName}' : ''}'
+                                          : 'Pending Verification',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: order.isCashPartVerified
+                                            ? primaryGreen
+                                            : Colors.orange.shade800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                            Text(
-                              '${ExpoOrder.onlineLabelForMode(order.paymentMode)}: ₹${order.effectiveOnlineAmount.toStringAsFixed(2)}',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.bold,
-                                color: primaryBlue,
-                              ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  '${ExpoOrder.onlineLabelForMode(order.paymentMode)}: ₹${order.effectiveOnlineAmount.toStringAsFixed(2)}',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: primaryBlue,
+                                  ),
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      order.isOnlinePartVerified
+                                          ? Icons.check_circle_rounded
+                                          : Icons.hourglass_top_rounded,
+                                      size: 14,
+                                      color: order.isOnlinePartVerified
+                                          ? primaryGreen
+                                          : Colors.orange.shade800,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      order.isOnlinePartVerified
+                                          ? 'Verified${(order.onlineVerifiedByName ?? '').isNotEmpty ? ' by ${order.onlineVerifiedByName}' : ''}'
+                                          : 'Pending Verification',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: order.isOnlinePartVerified
+                                            ? primaryGreen
+                                            : Colors.orange.shade800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -1235,38 +1325,129 @@ class _ExpoOrderDetailPageState extends State<ExpoOrderDetailPage> {
                 ),
               ),
               if (!isCompleted) ...[
-                const SizedBox(width: 14),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: primaryGreen,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                if (order.isSplitPayment) ...[
+                  if (!order.isCashPartVerified) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: primaryGreen,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          elevation: 2,
+                        ),
+                        onPressed: _isVerifying
+                            ? null
+                            : () => _verifyOrderPart(
+                                  verifyCash: true,
+                                  verifyOnline: false,
+                                  actionLabel:
+                                      'Cash (₹${order.totalCashCollected.toStringAsFixed(2)})',
+                                ),
+                        icon: _isVerifying
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.payments_rounded, size: 18),
+                        label: const Text(
+                          'Verify Cash',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
                       ),
-                      elevation: 2,
                     ),
-                    onPressed: _isVerifying ? null : _verifyOrder,
-                    icon: _isVerifying
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.check_circle_rounded),
-                    label: const Text(
-                      'Verify Order',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
+                  ],
+                  if (!order.isOnlinePartVerified) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: primaryBlue,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          elevation: 2,
+                        ),
+                        onPressed: _isVerifying
+                            ? null
+                            : () => _verifyOrderPart(
+                                  verifyCash: false,
+                                  verifyOnline: true,
+                                  actionLabel:
+                                      '${order.onlineMethodLabel} (₹${order.effectiveOnlineAmount.toStringAsFixed(2)})',
+                                ),
+                        icon: _isVerifying
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.check_circle_rounded, size: 18),
+                        label: Text(
+                          'Verify ${order.onlineMethodLabel}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ] else ...[
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primaryGreen,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        elevation: 2,
+                      ),
+                      onPressed: _isVerifying
+                          ? null
+                          : () => _verifyOrderPart(
+                                verifyCash: order.requiresCashVerification,
+                                verifyOnline: order.requiresOnlineVerification,
+                                actionLabel: 'Order',
+                              ),
+                      icon: _isVerifying
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.check_circle_rounded),
+                      label: const Text(
+                        'Verify Order',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
               if (order.orderType == 'Stall Delivery' &&
                   order.stallPickupStatus != 'Picked Up' &&

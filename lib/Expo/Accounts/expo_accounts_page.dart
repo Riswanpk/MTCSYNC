@@ -65,9 +65,15 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
   }
 
   bool _matchesOrderSearch(ExpoOrder order, String query) {
+    final hasTrailingSpace = query.endsWith(' ');
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
     final qBill = q.startsWith('#') ? q.substring(1).trim() : q;
+    if (hasTrailingSpace) {
+      return qBill.isNotEmpty &&
+          order.billNumber != null &&
+          order.billNumber.toString() == qBill;
+    }
     if (order.phone.toLowerCase().contains(q)) return true;
     if (qBill.isNotEmpty &&
         order.billNumber != null &&
@@ -107,8 +113,28 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
   }
 
   void _toggleCashOrderSelection(ExpoOrder order) {
-    if (!order.hasCashComponent) return;
-    if (order.status == 'Completed') return;
+    if (!order.hasUnverifiedCash) return;
+
+    final currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
+    if (order.isClaimedByOtherUser(currentUserId)) {
+      if (_selectedCashOrderIds.remove(order.id)) {
+        if (_selectedCashOrderIds.isEmpty) {
+          _batchClaimedUserId = null;
+          _batchClaimedUserName = null;
+        }
+        _selectionNotifier.value++;
+      }
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Order is currently in review by ${order.claimedByName ?? "another user"} and cannot be selected.',
+          ),
+          backgroundColor: Colors.orange.shade800,
+        ),
+      );
+      return;
+    }
 
     if (_selectedCashOrderIds.contains(order.id)) {
       _selectedCashOrderIds.remove(order.id);
@@ -142,12 +168,45 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
   }
 
   Future<void> _verifyBatchCashOrders(List<ExpoOrder> allOrders) async {
+    final currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final now = DateTime.now();
+    final blockedOrders = allOrders
+        .where((o) =>
+            _selectedCashOrderIds.contains(o.id) &&
+            (o.isClaimedByOtherUser(currentUserId, now) || !o.hasUnverifiedCash))
+        .toList();
+
+    if (blockedOrders.isNotEmpty) {
+      for (final b in blockedOrders) {
+        _selectedCashOrderIds.remove(b.id);
+      }
+      if (_selectedCashOrderIds.isEmpty) {
+        _batchClaimedUserId = null;
+        _batchClaimedUserName = null;
+      }
+      _selectionNotifier.value++;
+      if (mounted) {
+        final claimed = blockedOrders
+            .where((o) => o.isClaimedByOtherUser(currentUserId, now))
+            .toList();
+        final msg = claimed.isNotEmpty
+            ? 'Cannot collect cash: order #${claimed.first.billNumber ?? ''} is currently in review by ${claimed.first.claimedByName ?? "another user"}.'
+            : 'Some selected orders no longer have unverified cash and were deselected.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg), backgroundColor: Colors.orange.shade800),
+        );
+      }
+      return;
+    }
+
     final selectedList = allOrders
         .where((o) => _selectedCashOrderIds.contains(o.id))
         .toList();
 
     if (selectedList.isEmpty) return;
 
+    final int splitCount =
+        selectedList.where((o) => o.hasUnverifiedOnline).length;
     final double totalCashToCollect = selectedList.fold(
       0.0,
       (sum, o) => sum + o.totalCashCollected,
@@ -194,9 +253,11 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
               ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Confirm that you have received this total cash amount from the sales user. All selected orders will be marked as Completed.',
-              style: TextStyle(fontSize: 12, color: Colors.black54),
+            Text(
+              splitCount > 0
+                  ? 'Confirm that you have received this total cash amount from the sales user. Cash-only orders will be marked Completed; combined orders ($splitCount) will verify Cash only and stay pending for UPI/Bank verification in detail view.'
+                  : 'Confirm that you have received this total cash amount from the sales user. All selected orders will be marked as Completed.',
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
             ),
           ],
         ),
@@ -221,14 +282,17 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
 
     setState(() => _isBatchVerifying = true);
     try {
-      final ids = selectedList.map((o) => o.id).toList();
-      await ExpoService.instance.updateMultipleOrdersStatus(ids, 'Completed');
+      final result =
+          await ExpoService.instance.verifyBatchCashOrders(selectedList);
+      final completedCount = result['completed'] ?? 0;
+      final partialCount = result['partial'] ?? 0;
       if (mounted) {
+        final msg = partialCount > 0
+            ? 'Verified Cash for ${selectedList.length} orders ($completedCount completed, $partialCount awaiting UPI/Bank verification).'
+            : 'Successfully verified $completedCount orders for $_batchClaimedUserName!';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Successfully verified ${ids.length} orders for $_batchClaimedUserName!',
-            ),
+            content: Text(msg),
             backgroundColor: primaryGreen,
           ),
         );
@@ -380,6 +444,31 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
               }
 
               final allOrders = ordersSnapshot.data ?? [];
+
+              // Automatically deselect any orders that are now claimed by another user
+              // or no longer have unverified cash.
+              if (_selectedCashOrderIds.isNotEmpty) {
+                final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+                final now = DateTime.now();
+                final orderMap = {for (final o in allOrders) o.id: o};
+                final toRemove = _selectedCashOrderIds.where((id) {
+                  final o = orderMap[id];
+                  return o == null ||
+                      !o.hasUnverifiedCash ||
+                      o.isClaimedByOtherUser(uid, now);
+                }).toList();
+                if (toRemove.isNotEmpty) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted) return;
+                    _selectedCashOrderIds.removeAll(toRemove);
+                    if (_selectedCashOrderIds.isEmpty) {
+                      _batchClaimedUserId = null;
+                      _batchClaimedUserName = null;
+                    }
+                    _selectionNotifier.value++;
+                  });
+                }
+              }
 
               // Extract distinct users who handled orders
               final Map<String, String> distinctUsers = {};
@@ -1049,6 +1138,40 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
     }
   }
 
+  Widget _buildPartStatusBadge({
+    required String label,
+    required bool verified,
+  }) {
+    final color = verified ? primaryGreen : Colors.orange.shade800;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            verified ? Icons.check_circle_rounded : Icons.hourglass_top_rounded,
+            size: 11,
+            color: color,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -1104,10 +1227,9 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
         final order = widget.orders[index];
         final typeColor = _getOrderTypeColor(order.orderType);
         final bool isCash = order.hasCashComponent;
-        final bool isClaimedByOther = order.claimedById != null &&
-            order.claimedById != currentUserId &&
-            order.claimedAt != null &&
-            now.difference(order.claimedAt!).inMinutes < 5;
+        final bool canSelectCash = widget.isPendingTab && order.hasUnverifiedCash;
+        final bool isClaimedByOther =
+            order.isClaimedByOtherUser(currentUserId, now);
         final double cashAmount = order.totalCashCollected;
 
         return ValueListenableBuilder<int>(
@@ -1137,7 +1259,7 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
                   : primaryGreen.withValues(alpha: 0.08))
               : (widget.isDark ? const Color(0xFF0F243E) : Colors.white),
           child: InkWell(
-            onTap: (widget.isPendingTab && isCash)
+            onTap: canSelectCash
                 ? () => widget.onToggleSelect(order)
                 : () async {
                     final currentUserName =
@@ -1151,9 +1273,10 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
                         userName: currentUserName,
                       );
                       if (!context.mounted) return;
-                      if (claimRes['claimed'] != true) {
-                        final claimedBy =
-                            claimRes['claimedByName'] ?? 'Another user';
+                      if (claimRes['success'] != true) {
+                        final claimedBy = claimRes['claimed_by_name'] ??
+                            claimRes['message'] ??
+                            'Another user';
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
@@ -1250,19 +1373,25 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
                   // Top row: Checkbox (for Cash orders), Shop name & Order type badge
                   Row(
                     children: [
-                      if (widget.isPendingTab && isCash) ...[
+                      if (canSelectCash) ...[
                         InkWell(
                           onTap: () => widget.onToggleSelect(order),
                           borderRadius: BorderRadius.circular(8),
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(2, 6, 10, 6),
-                            child: Icon(
-                              isSelected
-                                  ? Icons.check_box_rounded
-                                  : Icons.check_box_outline_blank_rounded,
-                              color: isSelected ? primaryGreen : Colors.grey,
-                              size: 32,
-                            ),
+                            child: isClaimedByOther
+                                ? Icon(
+                                    Icons.lock_clock_rounded,
+                                    color: Colors.amber.shade700,
+                                    size: 28,
+                                  )
+                                : Icon(
+                                    isSelected
+                                        ? Icons.check_box_rounded
+                                        : Icons.check_box_outline_blank_rounded,
+                                    color: isSelected ? primaryGreen : Colors.grey,
+                                    size: 32,
+                                  ),
                           ),
                         ),
                       ],
@@ -1507,6 +1636,38 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
                         ),
                     ],
                   ),
+                  if (widget.isPendingTab &&
+                      order.isSplitPayment &&
+                      order.cashVerified != order.onlineVerified) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (order.cashVerified) ...[
+                          _buildPartStatusBadge(
+                            label:
+                                'Cash Verified${(order.cashVerifiedByName ?? '').isNotEmpty ? ' by ${order.cashVerifiedByName}' : ''}',
+                            verified: true,
+                          ),
+                          _buildPartStatusBadge(
+                            label: '${order.onlineMethodLabel} Pending Verification',
+                            verified: false,
+                          ),
+                        ] else if (order.onlineVerified) ...[
+                          _buildPartStatusBadge(
+                            label:
+                                '${order.onlineMethodLabel} Verified${(order.onlineVerifiedByName ?? '').isNotEmpty ? ' by ${order.onlineVerifiedByName}' : ''}',
+                            verified: true,
+                          ),
+                          _buildPartStatusBadge(
+                            label: 'Cash Pending Verification',
+                            verified: false,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
 
                   // Expandable Item Breakdown
                   if (order.items.isNotEmpty) ...[
@@ -1677,7 +1838,17 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            widget.isPendingTab ? 'Tap to verify' : 'Tap to view',
+                            !widget.isPendingTab
+                                ? 'Tap to view'
+                                : (order.isSplitPayment &&
+                                        order.cashVerified &&
+                                        !order.onlineVerified)
+                                    ? 'Tap to verify ${order.onlineMethodLabel}'
+                                    : (order.isSplitPayment &&
+                                            order.onlineVerified &&
+                                            !order.cashVerified)
+                                        ? 'Tap to verify Cash'
+                                        : 'Tap to verify',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,

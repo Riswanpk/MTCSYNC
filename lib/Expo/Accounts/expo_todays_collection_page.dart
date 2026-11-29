@@ -59,7 +59,56 @@ class _ExpoTodaysCollectionPageState extends State<ExpoTodaysCollectionPage> {
     return dt.year == now.year && dt.month == now.month && dt.day == now.day;
   }
 
+  bool _isCashVerifiedToday(ExpoOrder o) {
+    return o.isCashPartVerified &&
+        o.requiresCashVerification &&
+        _isToday(o.cashVerifiedAt ?? o.completedAt ?? o.orderDate);
+  }
+
+  bool _isOnlineVerifiedToday(ExpoOrder o) {
+    return o.isOnlinePartVerified &&
+        o.requiresOnlineVerification &&
+        _isToday(o.onlineVerifiedAt ?? o.completedAt ?? o.orderDate);
+  }
+
+  bool _didUserVerifyCash(ExpoOrder o, String userId, String? userName) {
+    if (o.cashVerifiedById != null && o.cashVerifiedById!.isNotEmpty) {
+      return o.cashVerifiedById == userId ||
+          (userName != null && o.cashVerifiedByName == userName);
+    }
+    return !o.isSplitPayment &&
+        (o.verifiedById == userId ||
+            (userName != null && o.verifiedByName == userName));
+  }
+
+  bool _didUserVerifyOnline(ExpoOrder o, String userId, String? userName) {
+    if (o.onlineVerifiedById != null && o.onlineVerifiedById!.isNotEmpty) {
+      return o.onlineVerifiedById == userId ||
+          (userName != null && o.onlineVerifiedByName == userName);
+    }
+    return !o.isSplitPayment &&
+        (o.verifiedById == userId ||
+            (userName != null && o.verifiedByName == userName));
+  }
+
   double _collectedTodayAmount(ExpoOrder o) {
+    if (o.isSplitPayment) {
+      double splitTotal = 0.0;
+      if (_isCashVerifiedToday(o) &&
+          (_selectedAccUserId == null ||
+              _didUserVerifyCash(
+                  o, _selectedAccUserId!, _selectedAccUserName))) {
+        splitTotal += o.totalCashCollected;
+      }
+      if (_isOnlineVerifiedToday(o) &&
+          (_selectedAccUserId == null ||
+              _didUserVerifyOnline(
+                  o, _selectedAccUserId!, _selectedAccUserName))) {
+        splitTotal += o.effectiveOnlineAmount + o.effectivePickupOnlineAmount;
+      }
+      return splitTotal;
+    }
+
     double sum = 0.0;
     if (_isToday(o.orderDate)) sum += o.advanceAmount;
     if (o.pickupAmount > 0 &&
@@ -152,12 +201,27 @@ class _ExpoTodaysCollectionPageState extends State<ExpoTodaysCollectionPage> {
 
               final todayOrders = (orderSnap.data ?? [])
                   .where((o) =>
-                      o.status == 'Completed' &&
-                      _isToday(o.completedAt ?? o.orderDate))
+                      _isCashVerifiedToday(o) ||
+                      _isOnlineVerifiedToday(o) ||
+                      (o.status == 'Completed' &&
+                          _isToday(o.completedAt ?? o.orderDate)))
                   .toList();
 
               final collectedOrders = todayOrders.where((o) {
                 if (_selectedAccUserId != null) {
+                  if (o.isSplitPayment) {
+                    return _collectedTodayAmount(o) > 0;
+                  }
+                  if (o.cashVerifiedById != null &&
+                      o.cashVerifiedById!.isNotEmpty) {
+                    return _didUserVerifyCash(
+                        o, _selectedAccUserId!, _selectedAccUserName);
+                  }
+                  if (o.onlineVerifiedById != null &&
+                      o.onlineVerifiedById!.isNotEmpty) {
+                    return _didUserVerifyOnline(
+                        o, _selectedAccUserId!, _selectedAccUserName);
+                  }
                   if (o.verifiedById != null && o.verifiedById!.isNotEmpty) {
                     return o.verifiedById == _selectedAccUserId ||
                         o.verifiedByName == _selectedAccUserName;
@@ -167,8 +231,17 @@ class _ExpoTodaysCollectionPageState extends State<ExpoTodaysCollectionPage> {
                 }
                 return true;
               }).toList()
-                ..sort((a, b) => (b.completedAt ?? b.orderDate)
-                    .compareTo(a.completedAt ?? a.orderDate));
+                ..sort((a, b) {
+                  final aTime = a.completedAt ??
+                      a.onlineVerifiedAt ??
+                      a.cashVerifiedAt ??
+                      a.orderDate;
+                  final bTime = b.completedAt ??
+                      b.onlineVerifiedAt ??
+                      b.cashVerifiedAt ??
+                      b.orderDate;
+                  return bTime.compareTo(aTime);
+                });
 
               final double totalAdvance = collectedOrders.fold(
                   0.0, (acc, o) => acc + _collectedTodayAmount(o));
@@ -393,7 +466,7 @@ class _ExpoTodaysCollectionPageState extends State<ExpoTodaysCollectionPage> {
     final selectedOrders =
         orders.where((o) => _selectedOrderIds.contains(o.id)).toList();
     final double selectedTotal =
-        selectedOrders.fold(0.0, (acc, o) => acc + o.advanceAmount);
+        selectedOrders.fold(0.0, (acc, o) => acc + _collectedTodayAmount(o));
 
     return Container(
       width: double.infinity,
@@ -609,12 +682,69 @@ class _ExpoTodaysCollectionPageState extends State<ExpoTodaysCollectionPage> {
                       ),
                     ],
                   ),
+                  if (order.isSplitPayment) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        if (order.requiresCashVerification)
+                          _buildVerifierTag(
+                            label:
+                                'Cash ₹${order.totalCashCollected.toStringAsFixed(0)} • ${order.isCashPartVerified ? 'Verified by ${order.cashVerifiedByName ?? order.verifiedByName ?? 'Acc'}' : 'Pending'}',
+                            verified: order.isCashPartVerified,
+                          ),
+                        if (order.requiresOnlineVerification)
+                          _buildVerifierTag(
+                            label:
+                                '${order.onlineMethodLabel} ₹${(order.effectiveOnlineAmount + order.effectivePickupOnlineAmount).toStringAsFixed(0)} • ${order.isOnlinePartVerified ? 'Verified by ${order.onlineVerifiedByName ?? order.verifiedByName ?? 'Acc'}' : 'Pending'}',
+                            verified: order.isOnlinePartVerified,
+                          ),
+                      ],
+                    ),
+                  ] else if ((order.cashVerifiedByName ??
+                              order.onlineVerifiedByName ??
+                              order.verifiedByName ??
+                              '')
+                          .isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Verified by: ${order.cashVerifiedByName ?? order.onlineVerifiedByName ?? order.verifiedByName}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? Colors.white54 : Colors.black54,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildVerifierTag({
+    required String label,
+    required bool verified,
+  }) {
+    final color = verified ? _kPrimaryGreen : Colors.orange.shade800;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
     );
   }
 }

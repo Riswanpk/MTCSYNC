@@ -54,9 +54,15 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
   }
 
   bool _matchesOrderSearch(ExpoOrder order, String query) {
+    final hasTrailingSpace = query.endsWith(' ');
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
     final qBill = q.startsWith('#') ? q.substring(1).trim() : q;
+    if (hasTrailingSpace) {
+      return qBill.isNotEmpty &&
+          order.billNumber != null &&
+          order.billNumber.toString() == qBill;
+    }
     if (order.phone.toLowerCase().contains(q)) return true;
     if (qBill.isNotEmpty &&
         order.billNumber != null &&

@@ -313,6 +313,14 @@ class ExpoOrder {
   final String? claimedById; // User UID currently reviewing/verifying
   final String? verifiedById;
   final String? verifiedByName;
+  final bool cashVerified;
+  final String? cashVerifiedById;
+  final String? cashVerifiedByName;
+  final DateTime? cashVerifiedAt;
+  final bool onlineVerified;
+  final String? onlineVerifiedById;
+  final String? onlineVerifiedByName;
+  final DateTime? onlineVerifiedAt;
   final String? claimedByName; // Name of reviewer
   final DateTime? claimedAt; // Timestamp when claim was made
   final String branchDeliveryStatus; // 'Pending', 'Delivered'
@@ -379,6 +387,14 @@ class ExpoOrder {
     this.claimedById,
     this.verifiedById,
     this.verifiedByName,
+    this.cashVerified = false,
+    this.cashVerifiedById,
+    this.cashVerifiedByName,
+    this.cashVerifiedAt,
+    this.onlineVerified = false,
+    this.onlineVerifiedById,
+    this.onlineVerifiedByName,
+    this.onlineVerifiedAt,
     this.claimedByName,
     this.claimedAt,
     this.branchDeliveryStatus = 'Pending',
@@ -522,6 +538,14 @@ class ExpoOrder {
       claimedById: data['claimed_by_id']?.toString(),
       verifiedById: data['verified_by_id']?.toString(),
       verifiedByName: data['verified_by_name']?.toString(),
+      cashVerified: data['cash_verified'] == true,
+      cashVerifiedById: data['cash_verified_by_id']?.toString(),
+      cashVerifiedByName: data['cash_verified_by_name']?.toString(),
+      cashVerifiedAt: _parseNullableDate(data['cash_verified_at']),
+      onlineVerified: data['online_verified'] == true,
+      onlineVerifiedById: data['online_verified_by_id']?.toString(),
+      onlineVerifiedByName: data['online_verified_by_name']?.toString(),
+      onlineVerifiedAt: _parseNullableDate(data['online_verified_at']),
       claimedByName: data['claimed_by_name']?.toString(),
       claimedAt: _parseNullableDate(data['claimed_at']),
       branchDeliveryStatus: branchStatus,
@@ -577,6 +601,16 @@ class ExpoOrder {
     bool? isConvertedToBooking,
     String? stallPickupStatus,
     String? claimedById,
+    String? verifiedById,
+    String? verifiedByName,
+    bool? cashVerified,
+    String? cashVerifiedById,
+    String? cashVerifiedByName,
+    DateTime? cashVerifiedAt,
+    bool? onlineVerified,
+    String? onlineVerifiedById,
+    String? onlineVerifiedByName,
+    DateTime? onlineVerifiedAt,
     String? claimedByName,
     DateTime? claimedAt,
     String? branchDeliveryStatus,
@@ -631,6 +665,16 @@ class ExpoOrder {
       isConvertedToBooking: isConvertedToBooking ?? this.isConvertedToBooking,
       stallPickupStatus: stallPickupStatus ?? this.stallPickupStatus,
       claimedById: claimedById ?? this.claimedById,
+      verifiedById: verifiedById ?? this.verifiedById,
+      verifiedByName: verifiedByName ?? this.verifiedByName,
+      cashVerified: cashVerified ?? this.cashVerified,
+      cashVerifiedById: cashVerifiedById ?? this.cashVerifiedById,
+      cashVerifiedByName: cashVerifiedByName ?? this.cashVerifiedByName,
+      cashVerifiedAt: cashVerifiedAt ?? this.cashVerifiedAt,
+      onlineVerified: onlineVerified ?? this.onlineVerified,
+      onlineVerifiedById: onlineVerifiedById ?? this.onlineVerifiedById,
+      onlineVerifiedByName: onlineVerifiedByName ?? this.onlineVerifiedByName,
+      onlineVerifiedAt: onlineVerifiedAt ?? this.onlineVerifiedAt,
       claimedByName: claimedByName ?? this.claimedByName,
       claimedAt: claimedAt ?? this.claimedAt,
       branchDeliveryStatus: branchDeliveryStatus ?? this.branchDeliveryStatus,
@@ -732,6 +776,38 @@ class ExpoOrder {
       (pickupPaymentMode != null &&
           pickupAmount > 0 &&
           modeHasCash(pickupPaymentMode!));
+
+  bool get isSplitPayment => modeIsSplit(paymentMode);
+
+  bool get requiresCashVerification =>
+      hasCashComponent && totalCashCollected > 0;
+
+  bool get requiresOnlineVerification =>
+      modeRequiresReceipt(paymentMode) &&
+      (effectiveOnlineAmount > 0 || effectivePickupOnlineAmount > 0);
+
+  bool get isCashPartVerified =>
+      status == 'Completed' || cashVerified || !requiresCashVerification;
+
+  bool get isOnlinePartVerified =>
+      status == 'Completed' || onlineVerified || !requiresOnlineVerification;
+
+  bool get hasUnverifiedCash =>
+      status != 'Completed' && requiresCashVerification && !cashVerified;
+
+  bool get hasUnverifiedOnline =>
+      status != 'Completed' && requiresOnlineVerification && !onlineVerified;
+
+  String get onlineMethodLabel => onlineLabelForMode(paymentMode);
+
+  bool isClaimedByOtherUser(String currentUserId, [DateTime? nowTime]) {
+    final refNow = nowTime ?? DateTime.now();
+    return claimedById != null &&
+        claimedById!.isNotEmpty &&
+        claimedById != currentUserId &&
+        claimedAt != null &&
+        refNow.difference(claimedAt!).inMinutes < 5;
+  }
 }
 
 /// Service handling all Expo operations on the Supabase `expo` schema
@@ -954,38 +1030,173 @@ class ExpoService {
     }
   }
 
-  Future<void> updateOrderStatus(String orderId, String newStatus) async {
+  Future<Map<String, String>> _currentVerifierInfo() async {
     final currentUser = FirebaseAuth.instance.currentUser;
-    await _table(_ordersTable).update({
+    final cache = UserCacheService.instance;
+    await cache.ensureLoaded();
+    final uid = currentUser?.uid ?? '';
+    final name = (cache.username != null && cache.username!.trim().isNotEmpty)
+        ? cache.username!.trim()
+        : (currentUser?.displayName ?? currentUser?.email ?? 'Accounts User');
+    return {'uid': uid, 'name': name};
+  }
+
+  Future<void> updateOrderStatus(String orderId, String newStatus) async {
+    final verifier = await _currentVerifierInfo();
+    final now = _ts(DateTime.now());
+    final payload = <String, dynamic>{
       'status': newStatus,
-      'completed_at':
-          newStatus == 'Completed' ? _ts(DateTime.now()) : null,
-      if (newStatus == 'Completed' && currentUser != null) ...{
-        'verified_by_id': currentUser.uid,
-        'verified_by_name': currentUser.displayName ?? currentUser.email ?? '',
+      'completed_at': newStatus == 'Completed' ? now : null,
+      if (newStatus == 'Completed' && verifier['uid']!.isNotEmpty) ...{
+        'verified_by_id': verifier['uid'],
+        'verified_by_name': verifier['name'],
       },
       'claimed_by_id': null,
       'claimed_by_name': null,
       'claimed_at': null,
-    }).eq('id', orderId);
+    };
+    if (newStatus == 'Completed') {
+      final existing = await getOrderById(orderId);
+      if (existing != null) {
+        if (existing.requiresCashVerification && !existing.cashVerified) {
+          payload['cash_verified'] = true;
+          payload['cash_verified_by_id'] = verifier['uid'];
+          payload['cash_verified_by_name'] = verifier['name'];
+          payload['cash_verified_at'] = now;
+        }
+        if (existing.requiresOnlineVerification && !existing.onlineVerified) {
+          payload['online_verified'] = true;
+          payload['online_verified_by_id'] = verifier['uid'];
+          payload['online_verified_by_name'] = verifier['name'];
+          payload['online_verified_at'] = now;
+        }
+      }
+    }
+    await _table(_ordersTable).update(payload).eq('id', orderId);
   }
 
   /// Bulk updates multiple orders to a new status (e.g. verifying selected cash orders).
   Future<void> updateMultipleOrdersStatus(List<String> orderIds, String newStatus) async {
     if (orderIds.isEmpty) return;
-    final currentUser = FirebaseAuth.instance.currentUser;
+    final verifier = await _currentVerifierInfo();
     await _table(_ordersTable).update({
       'status': newStatus,
       'completed_at':
           newStatus == 'Completed' ? _ts(DateTime.now()) : null,
-      if (newStatus == 'Completed' && currentUser != null) ...{
-        'verified_by_id': currentUser.uid,
-        'verified_by_name': currentUser.displayName ?? currentUser.email ?? '',
+      if (newStatus == 'Completed' && verifier['uid']!.isNotEmpty) ...{
+        'verified_by_id': verifier['uid'],
+        'verified_by_name': verifier['name'],
       },
       'claimed_by_id': null,
       'claimed_by_name': null,
       'claimed_at': null,
     }).filter('id', 'in', orderIds);
+  }
+
+  /// Verifies only the cash portion of selected orders during batch cash collection.
+  /// - Cash-only orders (or split orders whose online part is already verified) are
+  ///   marked 'Completed'.
+  /// - Split orders whose online part (UPI/Bank) is still unverified have `cash_verified`
+  ///   set to true and remain in 'Pending Verification' until the online part is verified
+  ///   in the detail view.
+  Future<Map<String, int>> verifyBatchCashOrders(List<ExpoOrder> orders) async {
+    if (orders.isEmpty) return {'completed': 0, 'partial': 0};
+    final verifier = await _currentVerifierInfo();
+    final now = _ts(DateTime.now());
+
+    final completingIds = <String>[];
+    final partialCashOnlyIds = <String>[];
+
+    for (final o in orders) {
+      if (!o.requiresOnlineVerification || o.onlineVerified) {
+        completingIds.add(o.id);
+      } else {
+        partialCashOnlyIds.add(o.id);
+      }
+    }
+
+    if (completingIds.isNotEmpty) {
+      await _table(_ordersTable).update({
+        'cash_verified': true,
+        'cash_verified_by_id': verifier['uid'],
+        'cash_verified_by_name': verifier['name'],
+        'cash_verified_at': now,
+        'status': 'Completed',
+        'completed_at': now,
+        'verified_by_id': verifier['uid'],
+        'verified_by_name': verifier['name'],
+        'claimed_by_id': null,
+        'claimed_by_name': null,
+        'claimed_at': null,
+      }).filter('id', 'in', completingIds);
+    }
+
+    if (partialCashOnlyIds.isNotEmpty) {
+      await _table(_ordersTable).update({
+        'cash_verified': true,
+        'cash_verified_by_id': verifier['uid'],
+        'cash_verified_by_name': verifier['name'],
+        'cash_verified_at': now,
+        'claimed_by_id': null,
+        'claimed_by_name': null,
+        'claimed_at': null,
+      }).filter('id', 'in', partialCashOnlyIds);
+    }
+
+    return {
+      'completed': completingIds.length,
+      'partial': partialCashOnlyIds.length,
+    };
+  }
+
+  /// Verifies a specific payment part (Cash and/or Online) of an order.
+  /// Marks the order 'Completed' only once both required parts are verified.
+  Future<ExpoOrder> verifyOrderPart({
+    required ExpoOrder order,
+    required bool verifyCash,
+    required bool verifyOnline,
+  }) async {
+    final verifier = await _currentVerifierInfo();
+    final nowDate = DateTime.now();
+    final now = _ts(nowDate);
+
+    final payload = <String, dynamic>{
+      'claimed_by_id': null,
+      'claimed_by_name': null,
+      'claimed_at': null,
+    };
+
+    if (verifyCash) {
+      payload['cash_verified'] = true;
+      payload['cash_verified_by_id'] = verifier['uid'];
+      payload['cash_verified_by_name'] = verifier['name'];
+      payload['cash_verified_at'] = now;
+    }
+
+    if (verifyOnline) {
+      payload['online_verified'] = true;
+      payload['online_verified_by_id'] = verifier['uid'];
+      payload['online_verified_by_name'] = verifier['name'];
+      payload['online_verified_at'] = now;
+    }
+
+    final willCashBeVerified = verifyCash || order.isCashPartVerified;
+    final willOnlineBeVerified = verifyOnline || order.isOnlinePartVerified;
+    final willComplete = willCashBeVerified && willOnlineBeVerified;
+
+    if (willComplete) {
+      payload['status'] = 'Completed';
+      payload['completed_at'] = now;
+      payload['verified_by_id'] = verifier['uid'];
+      payload['verified_by_name'] = verifier['name'];
+    }
+
+    final updatedRow = await _table(_ordersTable)
+        .update(payload)
+        .eq('id', order.id)
+        .select()
+        .single();
+    return ExpoOrder.fromMap(updatedRow);
   }
 
   /// Attempts to atomically claim an order for verification queue so two
