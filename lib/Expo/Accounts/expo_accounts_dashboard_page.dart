@@ -8,6 +8,7 @@ const Color primaryGreen = Color(0xFF8CC63F);
 ///Report view modes for the bottom report selector
 enum ExpoReportType {
   branchwise('Branchwise Amounts', Icons.account_tree_rounded),
+  advanceBranchwise('Advance Branchwise', Icons.savings_rounded),
   paymentMode('Payment Mode Breakdown', Icons.account_balance_wallet_rounded),
   salesRep('Sales Rep Performance', Icons.badge_rounded),
   orderType('Order Type Summary', Icons.category_rounded),
@@ -32,13 +33,24 @@ class ExpoAccountsDashboardPage extends StatefulWidget {
 
 class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
   Exhibition? _selectedExhibition;
-  ExpoReportType _selectedReportType = ExpoReportType.branchwise;
+  late ExpoReportType _selectedReportType;
   int? _selectedDayIndex;
+  final Set<String> _expandedPaymentModes = {};
+  String? _ordersStreamExId;
+  Stream<List<ExpoOrder>>? _ordersStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedReportType = widget.isAdmin
+        ? ExpoReportType.branchwise
+        : ExpoReportType.advanceBranchwise;
+  }
 
   List<ExpoReportType> get _availableReports => widget.isAdmin
       ? ExpoReportType.values
       : const [
-          ExpoReportType.branchwise,
+          ExpoReportType.advanceBranchwise,
           ExpoReportType.paymentMode,
           ExpoReportType.dailyTrend,
         ];
@@ -73,12 +85,15 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
         localA.day == localB.day;
   }
 
+  /// Grand total of the bill.
+  double _effectiveOrderValue(ExpoOrder o) => o.totalAmount;
+
   /// Effective collected total for an order:
-  /// Spot Delivery = full totalAmount, Stall / Booking = advanceAmount + pickupAmount.
+  /// Spot Delivery = full totalAmount, Stall = advanceAmount + pickupAmount, Booking = advanceAmount.
   double _effectiveAdvance(ExpoOrder o, {DateTime? day}) {
     if (day == null) return o.totalPaidAmount;
     double sum = 0.0;
-    if (_isSameDay(o.orderDate, day)) sum += o.advanceAmount;
+    if (_isSameDay(o.orderDate, day)) sum += o.initialPaidAmount;
     if (o.pickupAmount > 0 &&
         o.pickedUpAt != null &&
         _isSameDay(o.pickedUpAt!, day)) {
@@ -661,15 +676,23 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
 
   /// Main dashboard body once an exhibition is selected
   Widget _buildDashboardBody(Exhibition exhibition, bool isDark) {
+    if (_ordersStreamExId != exhibition.id || _ordersStream == null) {
+      _ordersStreamExId = exhibition.id;
+      _ordersStream =
+          ExpoService.instance.streamOrders(exhibitionId: exhibition.id);
+    }
+
     return StreamBuilder<List<ExpoOrder>>(
-      stream: ExpoService.instance.streamOrders(exhibitionId: exhibition.id),
+      stream: _ordersStream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
 
-        final rawOrders = snapshot.data ?? [];
+        final rawOrders = (snapshot.data ?? [])
+            .where((o) => o.status.toLowerCase() != 'cancelled')
+            .toList();
         final orders = _verifiedOnly
             ? rawOrders.where((o) => o.status == 'Completed').toList()
             : rawOrders;
@@ -715,7 +738,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
         double totalToday = 0.0;
         double totalAdvance = 0.0;
         double totalAdvanceToday = 0.0;
-        int ordersTotal = filteredOrders.length;
+        int ordersTotal = 0;
         int ordersToday = 0;
 
         int verifiedCount = 0;
@@ -723,31 +746,34 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
         double totalBalance = 0.0;
 
         for (final o in filteredOrders) {
+          final isOrderOnSelectedDay =
+              selectedDay == null || _isSameDay(o.orderDate, selectedDay);
           final isOrderToday = _isSameDay(o.orderDate, now);
           final isPickupToday = o.pickupAmount > 0 &&
               o.pickedUpAt != null &&
               _isSameDay(o.pickedUpAt!, now);
+          final orderVal = _effectiveOrderValue(o);
           final adv = _effectiveAdvance(o, day: selectedDay);
 
-          if (selectedDay == null || _isSameDay(o.orderDate, selectedDay)) {
-            totalAmount += o.totalAmount;
+          if (isOrderOnSelectedDay) {
+            ordersTotal++;
+            totalAmount += orderVal;
+            totalBalance += o.balanceAmount;
+            if (o.status == 'Completed') {
+              verifiedCount++;
+            } else {
+              pendingCount++;
+            }
           }
           totalAdvance += adv;
-          totalBalance += o.balanceAmount;
 
           if (isOrderToday) {
             ordersToday++;
-            totalToday += o.totalAmount;
-            totalAdvanceToday += o.advanceAmount;
+            totalToday += orderVal;
+            totalAdvanceToday += o.initialPaidAmount;
           }
           if (isPickupToday) {
             totalAdvanceToday += o.pickupAmount;
-          }
-
-          if (o.status == 'Completed') {
-            verifiedCount++;
-          } else {
-            pendingCount++;
           }
         }
 
@@ -865,7 +891,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                           ),
                         ),
                         Text(
-                          '${orders.length} bills',
+                          '$ordersTotal bills',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -885,7 +911,11 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
             // Active Report Content
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
-              sliver: _buildSelectedReportSliver(orders, isDark),
+              sliver: _buildSelectedReportSliver(
+                filteredOrders,
+                isDark,
+                selectedDay: selectedDay,
+              ),
             ),
           ],
         );
@@ -1167,7 +1197,11 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
   }
 
   /// Dispatches to the selected report builder
-  Widget _buildSelectedReportSliver(List<ExpoOrder> orders, bool isDark) {
+  Widget _buildSelectedReportSliver(
+    List<ExpoOrder> orders,
+    bool isDark, {
+    DateTime? selectedDay,
+  }) {
     if (orders.isEmpty) {
       return SliverToBoxAdapter(
         child: Container(
@@ -1209,17 +1243,21 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
 
     switch (_selectedReportType) {
       case ExpoReportType.branchwise:
-        return _buildBranchwiseReport(orders, isDark);
+        return _buildBranchwiseReport(orders, isDark, selectedDay: selectedDay);
+      case ExpoReportType.advanceBranchwise:
+        return _buildBranchwiseReport(orders, isDark,
+            selectedDay: selectedDay, advanceOnly: true);
       case ExpoReportType.paymentMode:
-        return _buildPaymentModeReport(orders, isDark);
+        return _buildPaymentModeReport(orders, isDark, selectedDay: selectedDay);
       case ExpoReportType.salesRep:
-        return _buildSalesRepReport(orders, isDark);
+        return _buildSalesRepReport(orders, isDark, selectedDay: selectedDay);
       case ExpoReportType.orderType:
-        return _buildOrderTypeReport(orders, isDark);
+        return _buildOrderTypeReport(orders, isDark, selectedDay: selectedDay);
       case ExpoReportType.dailyTrend:
         return _buildDailyTrendReport(orders, isDark);
       case ExpoReportType.districtState:
-        return _buildDistrictStateReport(orders, isDark);
+        return _buildDistrictStateReport(orders, isDark,
+            selectedDay: selectedDay);
     }
   }
 
@@ -1415,41 +1453,95 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
   // ---------------------------------------------------------------------------
   // 1. BRANCHWISE AMOUNTS REPORT
   // ---------------------------------------------------------------------------
-  Widget _buildBranchwiseReport(List<ExpoOrder> orders, bool isDark) {
+  Widget _buildBranchwiseReport(
+    List<ExpoOrder> orders,
+    bool isDark, {
+    DateTime? selectedDay,
+    bool advanceOnly = false,
+  }) {
     final Map<String, _AggRow> map = {};
     double grandTotal = 0.0;
+    double grandAdvance = 0.0;
 
     for (final o in orders) {
-      final branch = o.preferredBranch.trim().isNotEmpty
-          ? o.preferredBranch.trim().toUpperCase()
-          : (o.createdUserBranch.trim().isNotEmpty
-                ? o.createdUserBranch.trim().toUpperCase()
-                : 'UNASSIGNED');
+      final rawPref = o.preferredBranch.trim();
+      final branch = (rawPref.isNotEmpty && rawPref.toUpperCase() != 'N/A')
+          ? rawPref.toUpperCase()
+          : (o.orderType == 'Spot Delivery'
+                ? 'SPOT DELIVERY'
+                : (o.createdUserBranch.trim().isNotEmpty
+                      ? o.createdUserBranch.trim().toUpperCase()
+                      : 'UNASSIGNED'));
       final row = map.putIfAbsent(branch, () => _AggRow(title: branch));
-      row.bills++;
-      row.totalAmount += o.totalAmount;
-      row.advanceCollected += _effectiveAdvance(o);
-      row.balanceAmount += o.balanceAmount;
-      grandTotal += o.totalAmount;
+      final isOrderOnDay =
+          selectedDay == null || _isSameDay(o.orderDate, selectedDay);
+      if (isOrderOnDay) {
+        final val = _effectiveOrderValue(o);
+        row.bills++;
+        row.totalAmount += val;
+        row.balanceAmount += o.balanceAmount;
+        grandTotal += val;
+
+        double verInit = 0.0;
+        if (o.status == 'Completed') {
+          verInit = o.initialPaidAmount;
+        } else {
+          verInit =
+              (o.isCashPartVerified ? o.effectiveCashAmount : 0.0) +
+              (o.isOnlinePartVerified ? o.effectiveOnlineAmount : 0.0);
+        }
+        verInit = verInit.clamp(0.0, o.initialPaidAmount);
+        row.verifiedAdvance += verInit;
+        row.pendingAdvance += (o.initialPaidAmount - verInit);
+      }
+      final isPickupOnDay = selectedDay == null ||
+          (o.pickedUpAt != null && _isSameDay(o.pickedUpAt!, selectedDay));
+      if (o.pickupAmount > 0 && isPickupOnDay) {
+        double verPick = 0.0;
+        if (o.status == 'Completed') {
+          verPick = o.pickupAmount;
+        } else {
+          verPick =
+              (o.isCashPartVerified ? o.effectivePickupCashAmount : 0.0) +
+              (o.isOnlinePartVerified ? o.effectivePickupOnlineAmount : 0.0);
+        }
+        verPick = verPick.clamp(0.0, o.pickupAmount);
+        row.verifiedAdvance += verPick;
+        row.pendingAdvance += (o.pickupAmount - verPick);
+      }
+      final adv = _effectiveAdvance(o, day: selectedDay);
+      row.advanceCollected += adv;
+      grandAdvance += adv;
     }
 
     final list = map.values.toList()
-      ..sort((a, b) => b.totalAmount.compareTo(a.totalAmount));
+      ..sort((a, b) => advanceOnly
+          ? b.advanceCollected.compareTo(a.advanceCollected)
+          : b.totalAmount.compareTo(a.totalAmount));
 
     return SliverList.separated(
       itemCount: list.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, idx) {
         final item = list[idx];
-        final share = grandTotal > 0 ? (item.totalAmount / grandTotal) : 0.0;
+        final share = advanceOnly
+            ? (grandAdvance > 0 ? (item.advanceCollected / grandAdvance) : 0.0)
+            : (grandTotal > 0 ? (item.totalAmount / grandTotal) : 0.0);
         final isEven = idx % 2 == 0;
+        final unverifiedText = item.pendingAdvance > 0
+            ? ' • Unverified: ${_formatMoney(item.pendingAdvance)}'
+            : '';
         return _buildReportRowCard(
           rank: idx + 1,
           title: item.title,
-          subtitle:
-              '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Advance: ${_formatMoney(item.advanceCollected)}',
-          trailingTop: _formatMoney(item.totalAmount),
-          trailingBottom: '${(share * 100).toStringAsFixed(1)}% of total',
+          subtitle: advanceOnly
+              ? '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Bal: ${_formatMoney(item.balanceAmount)}$unverifiedText'
+              : '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Advance: ${_formatMoney(item.advanceCollected)}$unverifiedText',
+          trailingTop: _formatMoney(
+            advanceOnly ? item.advanceCollected : item.totalAmount,
+          ),
+          trailingBottom:
+              '${(share * 100).toStringAsFixed(1)}% of ${advanceOnly ? 'advance' : 'total'}',
           progress: share,
           barColor: isEven ? primaryBlue : primaryGreen,
           isDark: isDark,
@@ -1459,43 +1551,117 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
   }
 
   // ---------------------------------------------------------------------------
-  // 2. PAYMENT MODE AMOUNTS REPORT
+  // 2. PAYMENT MODE AMOUNTS REPORT (Cash vs Bank / UPI)
   // ---------------------------------------------------------------------------
-  Widget _buildPaymentModeReport(List<ExpoOrder> orders, bool isDark) {
-    final Map<String, _AggRow> map = {
-      for (final mode in ExpoOrder.paymentModes) mode: _AggRow(title: mode),
-    };
+  Widget _buildPaymentModeReport(
+    List<ExpoOrder> orders,
+    bool isDark, {
+    DateTime? selectedDay,
+  }) {
+    final cashRow = _AggRow(title: 'Cash');
+    final onlineRow = _AggRow(title: 'Bank / UPI');
+    final List<({int? billNumber, String shopName, double amount, bool verified})>
+        cashBills = [];
+    final List<({int? billNumber, String shopName, double amount, bool verified})>
+        onlineBills = [];
     double grandAdvance = 0.0;
     double grandTotal = 0.0;
 
     for (final o in orders) {
-      final mode = ExpoOrder.normalizePaymentMode(o.paymentMode);
-      final row = map.putIfAbsent(mode, () => _AggRow(title: mode));
-      row.bills++;
-      row.totalAmount += o.totalAmount;
-      row.advanceCollected += o.advanceAmount;
-      if (o.status == 'Completed') {
-        row.verifiedAdvance += o.advanceAmount;
-      } else {
-        row.pendingAdvance += o.advanceAmount;
-      }
-      grandAdvance += o.advanceAmount;
-      grandTotal += o.totalAmount;
+      final isOrderOnDay =
+          selectedDay == null || _isSameDay(o.orderDate, selectedDay);
+      final isPickupOnDay = selectedDay == null ||
+          (o.pickedUpAt != null && _isSameDay(o.pickedUpAt!, selectedDay));
 
-      if (o.pickupAmount > 0 && o.pickupPaymentMode != null) {
-        final pMode = ExpoOrder.normalizePaymentMode(o.pickupPaymentMode!);
-        final pRow = map.putIfAbsent(pMode, () => _AggRow(title: pMode));
-        pRow.advanceCollected += o.pickupAmount;
-        if (o.status == 'Completed') {
-          pRow.verifiedAdvance += o.pickupAmount;
-        } else {
-          pRow.pendingAdvance += o.pickupAmount;
+      double orderCashAdded = 0.0;
+      double orderOnlineAdded = 0.0;
+
+      if (isOrderOnDay) {
+        final val = _effectiveOrderValue(o);
+        grandTotal += val;
+
+        final double initCash = o.effectiveCashAmount;
+        final double initOnline = o.effectiveOnlineAmount;
+
+        if (initCash > 0) {
+          orderCashAdded += initCash;
+          cashRow.totalAmount += val;
+          cashRow.advanceCollected += initCash;
+          if (o.isCashPartVerified) {
+            cashRow.verifiedAdvance += initCash;
+          } else {
+            cashRow.pendingAdvance += initCash;
+          }
+          grandAdvance += initCash;
         }
-        grandAdvance += o.pickupAmount;
+
+        if (initOnline > 0) {
+          orderOnlineAdded += initOnline;
+          onlineRow.totalAmount += val;
+          onlineRow.advanceCollected += initOnline;
+          if (o.isOnlinePartVerified) {
+            onlineRow.verifiedAdvance += initOnline;
+          } else {
+            onlineRow.pendingAdvance += initOnline;
+          }
+          grandAdvance += initOnline;
+        }
+      }
+
+      if (o.pickupAmount > 0 && isPickupOnDay) {
+        final double pickCash = o.effectivePickupCashAmount;
+        final double pickOnline = o.effectivePickupOnlineAmount;
+
+        if (pickCash > 0) {
+          orderCashAdded += pickCash;
+          cashRow.advanceCollected += pickCash;
+          if (o.isCashPartVerified) {
+            cashRow.verifiedAdvance += pickCash;
+          } else {
+            cashRow.pendingAdvance += pickCash;
+          }
+          grandAdvance += pickCash;
+        }
+
+        if (pickOnline > 0) {
+          orderOnlineAdded += pickOnline;
+          onlineRow.advanceCollected += pickOnline;
+          if (o.isOnlinePartVerified) {
+            onlineRow.verifiedAdvance += pickOnline;
+          } else {
+            onlineRow.pendingAdvance += pickOnline;
+          }
+          grandAdvance += pickOnline;
+        }
+      }
+
+      if (orderCashAdded > 0) {
+        cashRow.bills++;
+        cashBills.add((
+          billNumber: o.billNumber,
+          shopName: o.shopName,
+          amount: orderCashAdded,
+          verified: o.isCashPartVerified,
+        ));
+      }
+      if (orderOnlineAdded > 0) {
+        onlineRow.bills++;
+        onlineBills.add((
+          billNumber: o.billNumber,
+          shopName: o.shopName,
+          amount: orderOnlineAdded,
+          verified: o.isOnlinePartVerified,
+        ));
       }
     }
 
-    final list = map.values.where((r) => r.bills > 0).toList()
+    cashBills.sort((a, b) => (b.billNumber ?? 0).compareTo(a.billNumber ?? 0));
+    onlineBills
+        .sort((a, b) => (b.billNumber ?? 0).compareTo(a.billNumber ?? 0));
+
+    final list = [cashRow, onlineRow]
+        .where((r) => r.bills > 0 || r.advanceCollected > 0)
+        .toList()
       ..sort((a, b) => b.advanceCollected.compareTo(a.advanceCollected));
 
     return SliverList.separated(
@@ -1506,129 +1672,239 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
         final share = grandAdvance > 0
             ? (item.advanceCollected / grandAdvance)
             : (grandTotal > 0 ? item.totalAmount / grandTotal : 0.0);
-        IconData modeIcon = Icons.payments_rounded;
-        Color modeColor = primaryGreen;
-        if (item.title == 'UPI') {
-          modeIcon = Icons.qr_code_2_rounded;
-          modeColor = primaryBlue;
-        } else if (item.title == 'UPI + Cash') {
-          modeIcon = Icons.qr_code_scanner_rounded;
-          modeColor = const Color(0xFF0288D1);
-        } else if (item.title == 'Bank') {
-          modeIcon = Icons.account_balance_rounded;
-          modeColor = const Color(0xFF00796B);
-        } else if (item.title == 'Bank + Cash') {
-          modeIcon = Icons.account_balance_wallet_rounded;
-          modeColor = const Color(0xFF2E7D32);
-        }
+        final bool isCash = item.title == 'Cash';
+        final IconData modeIcon =
+            isCash ? Icons.payments_rounded : Icons.account_balance_rounded;
+        final Color modeColor = isCash ? primaryGreen : primaryBlue;
+        final bool isExpanded = _expandedPaymentModes.contains(item.title);
+        final billsForMode = isCash ? cashBills : onlineBills;
 
-        return Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF132238) : Colors.white,
+        return Material(
+          color: isDark ? const Color(0xFF132238) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: modeColor.withValues(alpha: isDark ? 0.35 : 0.2),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+            onTap: () {
+              setState(() {
+                if (isExpanded) {
+                  _expandedPaymentModes.remove(item.title);
+                } else {
+                  _expandedPaymentModes.add(item.title);
+                }
+              });
+            },
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: modeColor.withValues(alpha: isDark ? 0.35 : 0.2),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: modeColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(modeIcon, color: modeColor, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.title,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: isDark
-                                ? Colors.white
-                                : const Color(0xFF0A1628),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Order Value: ${_formatMoney(item.totalAmount)}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark
-                                ? Colors.white60
-                                : Colors.blueGrey.shade600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                  Row(
                     children: [
-                      Text(
-                        _formatMoney(item.advanceCollected),
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: modeColor,
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: modeColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(modeIcon, color: modeColor, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF0A1628),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Order Value: ${_formatMoney(item.totalAmount)}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark
+                                    ? Colors.white60
+                                    : Colors.blueGrey.shade600,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      Text(
-                        'Collected (${(share * 100).toStringAsFixed(1)}%)',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: isDark ? Colors.white54 : Colors.grey.shade600,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            _formatMoney(item.advanceCollected),
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: modeColor,
+                            ),
+                          ),
+                          Text(
+                            'Collected (${(share * 100).toStringAsFixed(1)}%)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark
+                                  ? Colors.white54
+                                  : Colors.grey.shade600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: 4),
+                      AnimatedRotation(
+                        turns: isExpanded ? 0.5 : 0.0,
+                        duration: const Duration(milliseconds: 200),
+                        child: Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 20,
+                          color: isDark ? Colors.white60 : Colors.blueGrey,
                         ),
                       ),
                     ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: share.clamp(0.0, 1.0),
-                  minHeight: 6,
-                  backgroundColor: isDark
-                      ? Colors.white10
-                      : Colors.grey.shade200,
-                  valueColor: AlwaysStoppedAnimation<Color>(modeColor),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Verified: ${_formatMoney(item.verifiedAdvance)}',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: primaryGreen,
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: share.clamp(0.0, 1.0),
+                      minHeight: 6,
+                      backgroundColor: isDark
+                          ? Colors.white10
+                          : Colors.grey.shade200,
+                      valueColor: AlwaysStoppedAnimation<Color>(modeColor),
                     ),
                   ),
-                  Text(
-                    'Pending Verification: ${_formatMoney(item.pendingAdvance)}',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.orange.shade700,
-                    ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Verified: ${_formatMoney(item.verifiedAdvance)}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: primaryGreen,
+                        ),
+                      ),
+                      Text(
+                        'Pending Verification: ${_formatMoney(item.pendingAdvance)}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.orange.shade700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeInOut,
+                    child: isExpanded && billsForMode.isNotEmpty
+                        ? Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(top: 10),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.04)
+                                  : const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: isDark
+                                    ? Colors.white10
+                                    : Colors.black.withValues(alpha: 0.05),
+                              ),
+                            ),
+                            child: Column(
+                              children: billsForMode.map((b) {
+                                final billLabel = b.billNumber != null
+                                    ? '#${b.billNumber}'
+                                    : '-';
+                                return Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 4),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color:
+                                              modeColor.withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(4),
+                                        ),
+                                        child: Text(
+                                          billLabel,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: modeColor,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          b.shopName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: isDark
+                                                ? Colors.white70
+                                                : Colors.black87,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Icon(
+                                        b.verified
+                                            ? Icons.check_circle_rounded
+                                            : Icons.hourglass_top_rounded,
+                                        size: 13,
+                                        color: b.verified
+                                            ? primaryGreen
+                                            : Colors.orange.shade700,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        '₹${b.amount.toStringAsFixed(2)}',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark
+                                              ? Colors.white
+                                              : Colors.black87,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         );
       },
@@ -1638,7 +1914,11 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
   // ---------------------------------------------------------------------------
   // 3. SALES REP PERFORMANCE (ORDER AMOUNT, BILLS, ADVANCE COLLECTED)
   // ---------------------------------------------------------------------------
-  Widget _buildSalesRepReport(List<ExpoOrder> orders, bool isDark) {
+  Widget _buildSalesRepReport(
+    List<ExpoOrder> orders,
+    bool isDark, {
+    DateTime? selectedDay,
+  }) {
     final Map<String, _AggRow> map = {};
     double grandTotal = 0.0;
 
@@ -1657,14 +1937,19 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
         key,
         () => _AggRow(title: name, tag: branch),
       );
-      final adv = _effectiveAdvance(o);
-      row.bills++;
-      row.totalAmount += o.totalAmount;
-      row.advanceCollected += adv;
-      if (o.hasCashComponent && o.status != 'Completed') {
-        row.pendingAdvance += o.totalCashCollected; // Unverified cash in hand with rep
+      final isOrderOnDay =
+          selectedDay == null || _isSameDay(o.orderDate, selectedDay);
+      final adv = _effectiveAdvance(o, day: selectedDay);
+      if (isOrderOnDay) {
+        final val = _effectiveOrderValue(o);
+        row.bills++;
+        row.totalAmount += val;
+        grandTotal += val;
       }
-      grandTotal += o.totalAmount;
+      row.advanceCollected += adv;
+      if (o.hasUnverifiedCash) {
+        row.pendingAdvance += o.pendingCashToCollect; // Unverified cash in hand with rep
+      }
     }
 
     final list = map.values.toList()
@@ -1831,7 +2116,11 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
   // ---------------------------------------------------------------------------
   // 4. ORDER TYPE SUMMARY (SPOT vs STALL vs BOOKING)
   // ---------------------------------------------------------------------------
-  Widget _buildOrderTypeReport(List<ExpoOrder> orders, bool isDark) {
+  Widget _buildOrderTypeReport(
+    List<ExpoOrder> orders,
+    bool isDark, {
+    DateTime? selectedDay,
+  }) {
     final Map<String, _AggRow> map = {
       'Spot Delivery': _AggRow(title: 'Spot Delivery'),
       'Stall Delivery': _AggRow(title: 'Stall Delivery'),
@@ -1842,11 +2131,16 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
     for (final o in orders) {
       final type = o.orderType.isNotEmpty ? o.orderType : 'Booking';
       final row = map.putIfAbsent(type, () => _AggRow(title: type));
-      row.bills++;
-      row.totalAmount += o.totalAmount;
-      row.advanceCollected += _effectiveAdvance(o);
-      row.balanceAmount += o.balanceAmount;
-      grandTotal += o.totalAmount;
+      final isOrderOnDay =
+          selectedDay == null || _isSameDay(o.orderDate, selectedDay);
+      if (isOrderOnDay) {
+        final val = _effectiveOrderValue(o);
+        row.bills++;
+        row.totalAmount += val;
+        row.balanceAmount += o.balanceAmount;
+        grandTotal += val;
+      }
+      row.advanceCollected += _effectiveAdvance(o, day: selectedDay);
     }
 
     final list = map.values.toList()
@@ -1942,10 +2236,11 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
         dayKey,
         () => _AggRow(title: prettyDay, tag: dayKey),
       );
+      final val = _effectiveOrderValue(o);
       row.bills++;
-      row.totalAmount += o.totalAmount;
+      row.totalAmount += val;
       row.advanceCollected += o.advanceAmount;
-      grandTotal += o.totalAmount;
+      grandTotal += val;
 
       if (o.pickupAmount > 0 && o.pickedUpAt != null) {
         final pDate = o.pickedUpAt!.toLocal();
@@ -1987,7 +2282,11 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
   // ---------------------------------------------------------------------------
   // 7. DISTRICT & STATE REACH REPORT
   // ---------------------------------------------------------------------------
-  Widget _buildDistrictStateReport(List<ExpoOrder> orders, bool isDark) {
+  Widget _buildDistrictStateReport(
+    List<ExpoOrder> orders,
+    bool isDark, {
+    DateTime? selectedDay,
+  }) {
     final Map<String, _AggRow> map = {};
     double grandTotal = 0.0;
 
@@ -1999,10 +2298,15 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
       final label = st.isNotEmpty ? '$dist, $st' : dist;
 
       final row = map.putIfAbsent(label, () => _AggRow(title: label));
-      row.bills++;
-      row.totalAmount += o.totalAmount;
-      row.advanceCollected += _effectiveAdvance(o);
-      grandTotal += o.totalAmount;
+      final isOrderOnDay =
+          selectedDay == null || _isSameDay(o.orderDate, selectedDay);
+      if (isOrderOnDay) {
+        final val = _effectiveOrderValue(o);
+        row.bills++;
+        row.totalAmount += val;
+        grandTotal += val;
+      }
+      row.advanceCollected += _effectiveAdvance(o, day: selectedDay);
     }
 
     final list = map.values.toList()

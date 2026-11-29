@@ -771,6 +771,16 @@ class ExpoOrder {
   double get totalCashCollected =>
       effectiveCashAmount + effectivePickupCashAmount;
 
+  /// Cash amount currently pending collection/verification.
+  /// For Stall Delivery picked up with a pickup payment, only the pickup cash
+  /// is pending (the initial advance cash was already collected/verified).
+  double get pendingCashToCollect {
+    if (stallPickupStatus == 'Picked Up' && pickupAmount > 0) {
+      return effectivePickupCashAmount;
+    }
+    return effectiveCashAmount;
+  }
+
   bool get hasCashComponent =>
       modeHasCash(paymentMode) ||
       (pickupPaymentMode != null &&

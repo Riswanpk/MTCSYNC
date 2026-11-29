@@ -209,7 +209,7 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
         selectedList.where((o) => o.hasUnverifiedOnline).length;
     final double totalCashToCollect = selectedList.fold(
       0.0,
-      (sum, o) => sum + o.totalCashCollected,
+      (sum, o) => sum + o.pendingCashToCollect,
     );
 
     final confirm = await showDialog<bool>(
@@ -1230,7 +1230,7 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
         final bool canSelectCash = widget.isPendingTab && order.hasUnverifiedCash;
         final bool isClaimedByOther =
             order.isClaimedByOtherUser(currentUserId, now);
-        final double cashAmount = order.totalCashCollected;
+        final double cashAmount = order.pendingCashToCollect;
 
         return ValueListenableBuilder<int>(
           valueListenable: widget.selectionNotifier,

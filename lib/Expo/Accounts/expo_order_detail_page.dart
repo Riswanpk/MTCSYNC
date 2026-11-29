@@ -1325,7 +1325,9 @@ class _ExpoOrderDetailPageState extends State<ExpoOrderDetailPage> {
                 ),
               ),
               if (!isCompleted) ...[
-                if (order.isSplitPayment) ...[
+                if (order.isSplitPayment &&
+                    (!order.isCashPartVerified ||
+                        !order.isOnlinePartVerified)) ...[
                   if (!order.isCashPartVerified) ...[
                     const SizedBox(width: 10),
                     Expanded(
@@ -1345,7 +1347,7 @@ class _ExpoOrderDetailPageState extends State<ExpoOrderDetailPage> {
                                   verifyCash: true,
                                   verifyOnline: false,
                                   actionLabel:
-                                      'Cash (₹${order.totalCashCollected.toStringAsFixed(2)})',
+                                      'Cash (₹${order.pendingCashToCollect.toStringAsFixed(2)})',
                                 ),
                         icon: _isVerifying
                             ? const SizedBox(
