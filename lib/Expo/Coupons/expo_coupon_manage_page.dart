@@ -46,6 +46,7 @@ class _ExpoCouponManagePageState extends State<ExpoCouponManagePage> {
 
   final _formKey = GlobalKey<FormState>();
   final List<TextEditingController> _controllers = [];
+  final List<FocusNode> _focusNodes = [];
   final List<int> _editIndices = [];
   final Set<int> _selectedRemoveIndices = {};
   bool _isSaving = false;
@@ -57,6 +58,7 @@ class _ExpoCouponManagePageState extends State<ExpoCouponManagePage> {
     if (widget.mode == CouponManageMode.issue) {
       for (int i = 0; i < widget.remainingCoupons; i++) {
         _controllers.add(TextEditingController());
+        _focusNodes.add(FocusNode());
       }
     } else if (widget.mode == CouponManageMode.edit) {
       for (int i = 0; i < widget.existingSerials.length; i++) {
@@ -64,6 +66,7 @@ class _ExpoCouponManagePageState extends State<ExpoCouponManagePage> {
           _editIndices.add(i);
           _controllers.add(TextEditingController(
               text: (widget.existingSerials[i]['serial'] ?? '').toString()));
+          _focusNodes.add(FocusNode());
         }
       }
     }
@@ -73,6 +76,9 @@ class _ExpoCouponManagePageState extends State<ExpoCouponManagePage> {
   void dispose() {
     for (final c in _controllers) {
       c.dispose();
+    }
+    for (final f in _focusNodes) {
+      f.dispose();
     }
     super.dispose();
   }
@@ -488,8 +494,19 @@ class _ExpoCouponManagePageState extends State<ExpoCouponManagePage> {
                           padding: const EdgeInsets.only(bottom: 10),
                           child: TextFormField(
                             controller: _controllers[i],
+                            focusNode: _focusNodes[i],
+                            autofocus: i == 0,
                             keyboardType: TextInputType.number,
                             maxLength: widget.serialDigits,
+                            textInputAction: i < _controllers.length - 1
+                                ? TextInputAction.next
+                                : TextInputAction.done,
+                            onFieldSubmitted: (_) {
+                              if (i < _focusNodes.length - 1) {
+                                FocusScope.of(context)
+                                    .requestFocus(_focusNodes[i + 1]);
+                              }
+                            },
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
                               color: isDark ? Colors.white : Colors.black87,

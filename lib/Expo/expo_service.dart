@@ -768,6 +768,22 @@ class ExpoOrder {
 
   double get totalPaidAmount => initialPaidAmount + pickupAmount;
 
+  /// Total GST across items whose GST is excluded (`gstType == 0`).
+  double get totalExcludedGst {
+    double sum = 0.0;
+    for (final it in items) {
+      if (it.gstType == 0) {
+        sum += ExpoOrderItem.calculateGstAmount(
+          it.qty,
+          it.rate,
+          it.gst,
+          gstType: 0,
+        );
+      }
+    }
+    return sum;
+  }
+
   double get totalCashCollected =>
       effectiveCashAmount + effectivePickupCashAmount;
 
@@ -1037,12 +1053,13 @@ class ExpoService {
     if (cleanPhone.isEmpty) return 0.0;
     try {
       final rows = await _table(_ordersTable)
-          .select('advance_amount')
+          .select('advance_amount, pickup_amount')
           .eq('exhibition_name', exhibitionName)
           .eq('phone', cleanPhone);
       double total = 0.0;
       for (final row in (rows as List)) {
-        total += _toDouble((row as Map)['advance_amount']);
+        final m = row as Map;
+        total += _toDouble(m['advance_amount']) + _toDouble(m['pickup_amount']);
       }
       return total;
     } catch (e) {
@@ -1558,6 +1575,17 @@ class ExpoService {
       payload,
       onConflict: 'exhibition_id,customer_phone',
     );
+    final cleanKey = normalizeCustomerPhone(customerPhone);
+    if (cleanKey.isNotEmpty) {
+      try {
+        await _table(_ordersTable)
+            .update({'coupon_taken': safeCount > 0})
+            .eq('exhibition_id', exhibitionId)
+            .eq('phone', cleanKey);
+      } catch (e) {
+        debugPrint('Error syncing coupon_taken on orders: $e');
+      }
+    }
   }
 
   Stream<List<ExpoOrder>> streamAllOrders() {

@@ -89,6 +89,10 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
   /// Grand total of the bill.
   double _effectiveOrderValue(ExpoOrder o) => o.totalAmount;
 
+  bool _isTreatedAsSpotDelivery(ExpoOrder o) =>
+      o.orderType == 'Spot Delivery' ||
+      (o.orderType == 'Stall Delivery' && o.stallPickupStatus == 'Picked Up');
+
   /// Effective collected total for an order:
   /// Spot Delivery = full totalAmount, Stall = advanceAmount + pickupAmount, Booking = advanceAmount.
   double _effectiveAdvance(ExpoOrder o, {DateTime? day}) {
@@ -736,7 +740,9 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
             : orders;
 
         double totalAmount = 0.0;
+        double totalExcludedGst = 0.0;
         double totalToday = 0.0;
+        double totalExcludedGstToday = 0.0;
         double totalAdvance = 0.0;
         double totalAdvanceToday = 0.0;
         int ordersTotal = 0;
@@ -754,11 +760,13 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
               o.pickedUpAt != null &&
               _isSameDay(o.pickedUpAt!, now);
           final orderVal = _effectiveOrderValue(o);
+          final exclGstVal = o.totalExcludedGst;
           final adv = _effectiveAdvance(o, day: selectedDay);
 
           if (isOrderOnSelectedDay) {
             ordersTotal++;
             totalAmount += orderVal;
+            totalExcludedGst += exclGstVal;
             totalBalance += o.balanceAmount;
             if (o.status == 'Completed') {
               verifiedCount++;
@@ -771,6 +779,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
           if (isOrderToday) {
             ordersToday++;
             totalToday += orderVal;
+            totalExcludedGstToday += exclGstVal;
             totalAdvanceToday += o.initialPaidAmount;
           }
           if (isPickupToday) {
@@ -839,7 +848,9 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                     // 6 Core KPI Cards in a sleek 2x3 Grid
                     _buildKpiGrid(
                       totalAmount: totalAmount,
+                      totalExcludedGst: totalExcludedGst,
                       totalToday: totalToday,
+                      totalExcludedGstToday: totalExcludedGstToday,
                       totalAdvance: totalAdvance,
                       totalAdvanceToday: totalAdvanceToday,
                       ordersToday: ordersToday,
@@ -930,7 +941,9 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
   /// 5. No. of Orders Today | 6. No. of Orders Total
   Widget _buildKpiGrid({
     required double totalAmount,
+    required double totalExcludedGst,
     required double totalToday,
+    required double totalExcludedGstToday,
     required double totalAdvance,
     required double totalAdvanceToday,
     required int ordersToday,
@@ -945,8 +958,9 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
               Expanded(
                 child: _KpiMetricCard(
                   title: 'Total Amount',
-                  value: _formatMoney(totalAmount),
-                  subtitle: 'Overall Order Value',
+                  value:
+                      '${_formatMoney(totalAmount)} (${_formatMoney(totalExcludedGst)})',
+                  subtitle: 'Overall Value (Excl. GST)',
                   icon: Icons.currency_rupee_rounded,
                   accentColor: primaryBlue,
                   isDark: isDark,
@@ -956,8 +970,9 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
               Expanded(
                 child: _KpiMetricCard(
                   title: 'Total Today',
-                  value: _formatMoney(totalToday),
-                  subtitle: "Today's Order Value",
+                  value:
+                      '${_formatMoney(totalToday)} (${_formatMoney(totalExcludedGstToday)})',
+                  subtitle: "Today's Value (Excl. GST)",
                   icon: Icons.today_rounded,
                   accentColor: primaryGreen,
                   isDark: isDark,
@@ -1278,10 +1293,10 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
 
     for (final o in orders) {
       final rawPref = o.preferredBranch.trim();
-      final branch = (rawPref.isNotEmpty && rawPref.toUpperCase() != 'N/A')
-          ? rawPref.toUpperCase()
-          : (o.orderType == 'Spot Delivery'
-                ? 'SPOT DELIVERY'
+      final branch = _isTreatedAsSpotDelivery(o)
+          ? 'SPOT DELIVERY'
+          : ((rawPref.isNotEmpty && rawPref.toUpperCase() != 'N/A')
+                ? rawPref.toUpperCase()
                 : (o.createdUserBranch.trim().isNotEmpty
                       ? o.createdUserBranch.trim().toUpperCase()
                       : 'UNASSIGNED'));
@@ -1942,7 +1957,9 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
     double grandTotal = 0.0;
 
     for (final o in orders) {
-      final type = o.orderType.isNotEmpty ? o.orderType : 'Booking';
+      final type = _isTreatedAsSpotDelivery(o)
+          ? 'Spot Delivery'
+          : (o.orderType.isNotEmpty ? o.orderType : 'Booking');
       final row = map.putIfAbsent(type, () => _AggRow(title: type));
       final isOrderOnDay =
           selectedDay == null || _isSameDay(o.orderDate, selectedDay);
@@ -2051,11 +2068,16 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
     double grandTotal = 0.0;
 
     for (final o in orders) {
-      final dist = o.district.trim().isNotEmpty
-          ? o.district.trim().toUpperCase()
-          : 'UNSPECIFIED';
-      final st = o.state.trim().isNotEmpty ? o.state.trim().toUpperCase() : '';
-      final label = st.isNotEmpty ? '$dist, $st' : dist;
+      final String label;
+      if (_isTreatedAsSpotDelivery(o)) {
+        label = 'SPOT DELIVERY';
+      } else {
+        final dist = o.district.trim().isNotEmpty
+            ? o.district.trim().toUpperCase()
+            : 'UNSPECIFIED';
+        final st = o.state.trim().isNotEmpty ? o.state.trim().toUpperCase() : '';
+        label = st.isNotEmpty ? '$dist, $st' : dist;
+      }
 
       final row = map.putIfAbsent(label, () => _AggRow(title: label));
       final isOrderOnDay =

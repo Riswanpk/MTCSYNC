@@ -60,6 +60,10 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
       ? widget.order.balanceAmount
       : 0.0;
 
+  double get _maxAllowedDiscount => _round2(
+      (widget.order.totalExcludedGst - widget.order.discountAmount)
+          .clamp(0.0, _balanceDue));
+
   @override
   void initState() {
     super.initState();
@@ -274,6 +278,23 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
           pickupCash = payable;
         } else {
           pickupOnline = payable;
+        }
+      }
+
+      if (_pickupDiscount > 0.01) {
+        if (_maxAllowedDiscount <= 0) {
+          setState(() {
+            _errorText =
+                'Discount is not allowed when bill has only GST Included items.';
+          });
+          return;
+        }
+        if (_pickupDiscount > _maxAllowedDiscount + 0.01) {
+          setState(() {
+            _errorText =
+                'Discount cannot exceed total Excluded GST (₹${_maxAllowedDiscount.toStringAsFixed(2)}).';
+          });
+          return;
         }
       }
     }
@@ -510,6 +531,7 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: _receivedController,
+                    readOnly: _maxAllowedDiscount <= 0,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     inputFormatters: numFormatters,
@@ -517,6 +539,9 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
                     decoration: InputDecoration(
                       labelText: 'Received Amount (₹)',
                       hintText: _balanceDue.toStringAsFixed(2),
+                      helperText: _maxAllowedDiscount <= 0
+                          ? 'Fixed to Balance Due (no discount for GST Included items)'
+                          : 'Min payable: ₹${(_balanceDue - _maxAllowedDiscount).clamp(0.0, _balanceDue).toStringAsFixed(2)}',
                       prefixIcon: const Icon(Icons.payments_rounded,
                           color: _kPrimaryGreen),
                       filled: true,
@@ -533,7 +558,9 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
                 const SizedBox(height: 10),
                 InputDecorator(
                   decoration: InputDecoration(
-                    labelText: 'Discount (₹)',
+                    labelText: _maxAllowedDiscount <= 0
+                        ? 'Discount (₹) — Not allowed (GST Included)'
+                        : 'Discount (₹) — Max: ₹${_maxAllowedDiscount.toStringAsFixed(2)}',
                     prefixIcon: const Icon(Icons.discount_rounded,
                         color: _kPrimaryBlue),
                     filled: true,

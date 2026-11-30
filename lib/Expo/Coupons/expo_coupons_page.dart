@@ -151,7 +151,8 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
       int legacyTaken = 0;
 
       for (final o in groupOrders) {
-        totalAdvance += o.advanceAmount;
+        final orderPaid = o.totalPaidAmount;
+        totalAdvance += orderPaid;
         if (o.phone.trim().isNotEmpty) phone = o.phone.trim();
         if (o.customerName.trim().isNotEmpty) {
           customerName = o.customerName.trim();
@@ -160,7 +161,7 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
         if (o.place.trim().isNotEmpty) place = o.place.trim();
         if (o.orderDate.isAfter(latestDate)) latestDate = o.orderDate;
         if (o.couponTaken) {
-          legacyTaken += _couponsForAmount(o.advanceAmount);
+          legacyTaken += _couponsForAmount(orderPaid);
         }
       }
 
@@ -773,14 +774,15 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
+      surfaceTintColor: Colors.transparent,
       color: isFullyTaken
-          ? _primaryGreen.withValues(alpha: isDark ? 0.20 : 0.10)
+          ? Colors.amber.withValues(alpha: isDark ? 0.18 : 0.14)
           : null,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
           color: isFullyTaken
-              ? _primaryGreen
+              ? Colors.amber.shade700
               : (hasPending
                   ? _primaryBlue.withValues(alpha: 0.65)
                   : Colors.grey.withValues(alpha: 0.3)),
@@ -919,7 +921,7 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
                         : null,
                   ),
                   child: Text(
-                    '$billLabel • ₹${order.advanceAmount.toStringAsFixed(0)} ($dateStr)',
+                    '$billLabel • ₹${order.totalPaidAmount.toStringAsFixed(0)} ($dateStr)',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight:

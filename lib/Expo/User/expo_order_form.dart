@@ -773,6 +773,17 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
     return sum;
   }
 
+  /// Total GST across items whose GST is excluded (`gstType == 0`).
+  double get _totalExcludedGst {
+    double sum = 0.0;
+    for (final it in _items) {
+      if (it.gstType == 0) {
+        sum += it.gstAmount;
+      }
+    }
+    return _round2(sum);
+  }
+
   /// Total before round-off (2 decimals).
   double get _grandTotal => _round2(_subtotal + _totalGst);
 
@@ -928,6 +939,20 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
         return _saveOpenItems(showSuccess: false);
       case 2:
         if (form != null && !form.validate()) return false;
+        if (_selectedOrderType == 'Spot Delivery' && _discountAmount > 0.01) {
+          if (_totalExcludedGst <= 0) {
+            _showSnack(
+              'Discount is not allowed when bill has only GST Included items',
+            );
+            return false;
+          }
+          if (_discountAmount > _totalExcludedGst + 0.01) {
+            _showSnack(
+              'Discount cannot exceed total Excluded GST (₹${_totalExcludedGst.toStringAsFixed(2)})',
+            );
+            return false;
+          }
+        }
         if (ExpoOrder.modeIsSplit(_selectedPaymentMode)) {
           final totalSplit = _round2(_cashSplitAmount + _onlineSplitAmount);
           final label = ExpoOrder.onlineLabelForMode(_selectedPaymentMode);
@@ -2709,12 +2734,16 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
           if (!ExpoOrder.modeIsSplit(_selectedPaymentMode)) ...[
             TextFormField(
               controller: _receivedAmountController,
+              readOnly: _totalExcludedGst <= 0,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: 'Received Amount (₹)',
                 hintText: _grandTotal.toStringAsFixed(2),
+                helperText: _totalExcludedGst <= 0
+                    ? 'Fixed to Grand Total (no discount for GST Included items)'
+                    : 'Min payable: ₹${(_grandTotal - _totalExcludedGst).clamp(0.0, _grandTotal).toStringAsFixed(2)}',
                 prefixIcon:
                     const Icon(Icons.payments_rounded, color: primaryGreen),
                 filled: true,
@@ -2729,7 +2758,9 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
           ],
           InputDecorator(
             decoration: InputDecoration(
-              labelText: 'Discount (₹)',
+              labelText: _totalExcludedGst <= 0
+                  ? 'Discount (₹) — Not allowed (GST Included)'
+                  : 'Discount (₹) — Max: ₹${_totalExcludedGst.toStringAsFixed(2)}',
               prefixIcon:
                   const Icon(Icons.discount_rounded, color: primaryBlue),
               filled: true,
@@ -2822,16 +2853,32 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
             ],
           ),
           const SizedBox(height: 10),
-          if (_paymentProofFile != null) ...[
+          if (_paymentProofFile != null ||
+              (_existingPaymentProofUrl != null &&
+                  _existingPaymentProofUrl!.trim().isNotEmpty)) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.file(
-                _paymentProofFile!,
-                height: 140,
-                width: double.infinity,
-                cacheWidth: 600,
-                fit: BoxFit.cover,
-              ),
+              child: _paymentProofFile != null
+                  ? Image.file(
+                      _paymentProofFile!,
+                      height: 140,
+                      width: double.infinity,
+                      cacheWidth: 600,
+                      fit: BoxFit.cover,
+                    )
+                  : Image.network(
+                      _existingPaymentProofUrl!,
+                      height: 140,
+                      width: double.infinity,
+                      cacheWidth: 600,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox(
+                        height: 80,
+                        child: Center(
+                          child: Text('Unable to load existing receipt photo'),
+                        ),
+                      ),
+                    ),
             ),
             const SizedBox(height: 8),
             Row(
@@ -2844,7 +2891,10 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
                 ),
                 TextButton.icon(
                   onPressed: () {
-                    setState(() => _paymentProofFile = null);
+                    setState(() {
+                      _paymentProofFile = null;
+                      _existingPaymentProofUrl = null;
+                    });
                   },
                   icon: const Icon(Icons.delete_outline_rounded,
                       color: Colors.redAccent, size: 16),
@@ -3224,20 +3274,32 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
                   TextButton.icon(
                     onPressed: () => _pickImageForItem(item),
                     icon: Icon(
-                      item.photoFile != null
+                      (item.photoFile != null ||
+                              (item.existingPhotoUrl != null &&
+                                  item.existingPhotoUrl!.trim().isNotEmpty))
                           ? Icons.check_circle_rounded
                           : Icons.add_a_photo_outlined,
                       size: 16,
-                      color:
-                          item.photoFile != null ? primaryGreen : primaryBlue,
+                      color: (item.photoFile != null ||
+                              (item.existingPhotoUrl != null &&
+                                  item.existingPhotoUrl!.trim().isNotEmpty))
+                          ? primaryGreen
+                          : primaryBlue,
                     ),
                     label: Text(
-                      item.photoFile != null ? 'Photo Added' : 'Add Photo',
+                      (item.photoFile != null ||
+                              (item.existingPhotoUrl != null &&
+                                  item.existingPhotoUrl!.trim().isNotEmpty))
+                          ? 'Photo Added'
+                          : 'Add Photo',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
-                        color:
-                            item.photoFile != null ? primaryGreen : primaryBlue,
+                        color: (item.photoFile != null ||
+                                (item.existingPhotoUrl != null &&
+                                    item.existingPhotoUrl!.trim().isNotEmpty))
+                            ? primaryGreen
+                            : primaryBlue,
                       ),
                     ),
                     style: TextButton.styleFrom(
@@ -3259,23 +3321,41 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
               ),
             ],
           ),
-          if (item.photoFile != null) ...[
+          if (item.photoFile != null ||
+              (item.existingPhotoUrl != null &&
+                  item.existingPhotoUrl!.trim().isNotEmpty)) ...[
             const SizedBox(height: 8),
             Row(
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(6),
-                  child: Image.file(
-                    item.photoFile!,
-                    height: 50,
-                    width: 50,
-                    cacheWidth: 160,
-                    fit: BoxFit.cover,
-                  ),
+                  child: item.photoFile != null
+                      ? Image.file(
+                          item.photoFile!,
+                          height: 50,
+                          width: 50,
+                          cacheWidth: 160,
+                          fit: BoxFit.cover,
+                        )
+                      : Image.network(
+                          item.existingPhotoUrl!,
+                          height: 50,
+                          width: 50,
+                          cacheWidth: 160,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Icon(
+                            Icons.broken_image_rounded,
+                            size: 32,
+                            color: Colors.grey,
+                          ),
+                        ),
                 ),
                 const SizedBox(width: 8),
                 TextButton(
-                  onPressed: () => setState(() => item.photoFile = null),
+                  onPressed: () => setState(() {
+                    item.photoFile = null;
+                    item.existingPhotoUrl = null;
+                  }),
                   child: const Text('Remove Photo',
                       style: TextStyle(color: Colors.redAccent, fontSize: 11)),
                 ),
