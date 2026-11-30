@@ -1388,7 +1388,7 @@ class _ExpoOrderDetailPageState extends State<ExpoOrderDetailPage> {
                                   verifyCash: false,
                                   verifyOnline: true,
                                   actionLabel:
-                                      '${order.onlineMethodLabel} (₹${order.effectiveOnlineAmount.toStringAsFixed(2)})',
+                                      '${order.onlineMethodLabel} (₹${((order.stallPickupStatus == 'Picked Up' && order.pickupAmount > 0) ? order.effectivePickupOnlineAmount : order.effectiveOnlineAmount).toStringAsFixed(2)})',
                                 ),
                         icon: _isVerifying
                             ? const SizedBox(

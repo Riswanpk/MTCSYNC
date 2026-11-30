@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../expo_service.dart';
 import 'expo_coupon_manage_page.dart';
@@ -675,7 +675,7 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      '${filtered.length} Customer${filtered.length == 1 ? '' : 's'} ($_selectedFilter) â€¢ â‚¹${_selectedMinCouponAmount.toStringAsFixed(0)}/coupon',
+                      '${filtered.length} Customer${filtered.length == 1 ? '' : 's'} ($_selectedFilter) • ₹${_selectedMinCouponAmount.toStringAsFixed(0)}/coupon',
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
@@ -808,7 +808,7 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'Total Adv: â‚¹${group.totalAdvance.toStringAsFixed(0)}',
+                  'Total Adv: ₹${group.totalAdvance.toStringAsFixed(0)}',
                   style: const TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 13,
@@ -818,7 +818,7 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              '${group.phone}${group.place.isNotEmpty ? ' â€¢ ${group.place}' : ''} â€¢ ${group.orders.length} Bill${group.orders.length > 1 ? 's' : ''}',
+              '${group.phone}${group.place.isNotEmpty ? ' • ${group.place}' : ''} • ${group.orders.length} Bill${group.orders.length > 1 ? 's' : ''}',
               style: TextStyle(
                 fontSize: 12,
                 color: isDark ? Colors.grey[400] : Colors.grey[600],
@@ -919,7 +919,7 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
                         : null,
                   ),
                   child: Text(
-                    '$billLabel â€¢ â‚¹${order.advanceAmount.toStringAsFixed(0)} ($dateStr)',
+                    '$billLabel • ₹${order.advanceAmount.toStringAsFixed(0)} ($dateStr)',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight:
@@ -1021,7 +1021,7 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
                         size: 16,
                       ),
                       label: Text(
-                        'All ${group.totalEligibleCoupons} Taken âœ“',
+                        'All ${group.totalEligibleCoupons} Taken ✓',
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,

@@ -787,7 +787,12 @@ class ExpoOrder {
           pickupAmount > 0 &&
           modeHasCash(pickupPaymentMode!));
 
-  bool get isSplitPayment => modeIsSplit(paymentMode);
+  bool get isSplitPayment =>
+      (stallPickupStatus == 'Picked Up' &&
+              pickupAmount > 0 &&
+              pickupPaymentMode != null)
+          ? modeIsSplit(pickupPaymentMode!)
+          : modeIsSplit(paymentMode);
 
   bool get requiresCashVerification =>
       hasCashComponent && totalCashCollected > 0;
@@ -810,7 +815,12 @@ class ExpoOrder {
   bool get hasUnverifiedOnline =>
       status != 'Completed' && requiresOnlineVerification && !onlineVerified;
 
-  String get onlineMethodLabel => onlineLabelForMode(paymentMode);
+  String get onlineMethodLabel =>
+      (stallPickupStatus == 'Picked Up' &&
+              pickupAmount > 0 &&
+              pickupPaymentMode != null)
+          ? onlineLabelForMode(pickupPaymentMode!)
+          : onlineLabelForMode(paymentMode);
 
   bool isClaimedByOtherUser(String currentUserId, [DateTime? nowTime]) {
     final refNow = nowTime ?? DateTime.now();

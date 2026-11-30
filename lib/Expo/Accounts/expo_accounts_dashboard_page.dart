@@ -45,6 +45,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
     _selectedReportType = widget.isAdmin
         ? ExpoReportType.branchwise
         : ExpoReportType.advanceBranchwise;
+    _verifiedOnly = !widget.isAdmin;
   }
 
   List<ExpoReportType> get _availableReports => widget.isAdmin
@@ -60,13 +61,13 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
 
   final NumberFormat _currencyFmt = NumberFormat.currency(
     locale: 'en_IN',
-    symbol: 'â‚¹',
+    symbol: '₹',
     decimalDigits: 0,
   );
 
   final NumberFormat _compactFmt = NumberFormat.compactCurrency(
     locale: 'en_IN',
-    symbol: 'â‚¹',
+    symbol: '₹',
     decimalDigits: 1,
   );
 
@@ -289,7 +290,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
-          if (_selectedExhibition != null)
+          if (_selectedExhibition != null && widget.isAdmin)
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: Center(
@@ -644,7 +645,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${ex.location} â€¢ ${DateFormat('dd MMM yyyy').format(ex.startDate)}',
+                                    '${ex.location} • ${DateFormat('dd MMM yyyy').format(ex.startDate)}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: isDark
@@ -1341,14 +1342,14 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
             : (grandTotal > 0 ? (item.totalAmount / grandTotal) : 0.0);
         final isEven = idx % 2 == 0;
         final unverifiedText = item.pendingAdvance > 0
-            ? ' â€¢ Unverified: ${_formatMoney(item.pendingAdvance)}'
+            ? ' • Unverified: ${_formatMoney(item.pendingAdvance)}'
             : '';
         return _buildReportRowCard(
           rank: idx + 1,
           title: item.title,
           subtitle: advanceOnly
-              ? '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} â€¢ Bal: ${_formatMoney(item.balanceAmount)}$unverifiedText'
-              : '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} â€¢ Advance: ${_formatMoney(item.advanceCollected)}$unverifiedText',
+              ? '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Bal: ${_formatMoney(item.balanceAmount)}$unverifiedText'
+              : '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Advance: ${_formatMoney(item.advanceCollected)}$unverifiedText',
           trailingTop: _formatMoney(
             advanceOnly ? item.advanceCollected : item.totalAmount,
           ),
@@ -1543,7 +1544,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} â€¢ Order Value: ${_formatMoney(item.totalAmount)}',
+                              '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Order Value: ${_formatMoney(item.totalAmount)}',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: isDark
@@ -1697,7 +1698,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                                       ),
                                       const SizedBox(width: 5),
                                       Text(
-                                        'â‚¹${b.amount.toStringAsFixed(2)}',
+                                        '₹${b.amount.toStringAsFixed(2)}',
                                         style: TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.bold,
@@ -1853,7 +1854,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} â€¢ Advance Collected: ${_formatMoney(item.advanceCollected)}',
+                          '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Advance Collected: ${_formatMoney(item.advanceCollected)}',
                           style: TextStyle(
                             fontSize: 12,
                             color: isDark
@@ -1969,7 +1970,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
           rank: idx + 1,
           title: item.title,
           subtitle:
-              '${item.bills} Bills â€¢ Collected: ${_formatMoney(item.advanceCollected)} â€¢ Bal: ${_formatMoney(item.balanceAmount)}',
+              '${item.bills} Bills • Collected: ${_formatMoney(item.advanceCollected)} • Bal: ${_formatMoney(item.balanceAmount)}',
           trailingTop: _formatMoney(item.totalAmount),
           trailingBottom: '${(share * 100).toStringAsFixed(1)}% of total',
           progress: share,
@@ -2027,7 +2028,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
           rank: idx + 1,
           title: item.title,
           subtitle:
-              '${item.bills} ${item.bills == 1 ? 'Order' : 'Orders'} â€¢ Advance: ${_formatMoney(item.advanceCollected)}',
+              '${item.bills} ${item.bills == 1 ? 'Order' : 'Orders'} • Advance: ${_formatMoney(item.advanceCollected)}',
           trailingTop: _formatMoney(item.totalAmount),
           trailingBottom: '${(share * 100).toStringAsFixed(1)}% of expo',
           progress: share,
@@ -2082,7 +2083,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
           rank: idx + 1,
           title: item.title,
           subtitle:
-              '${item.bills} ${item.bills == 1 ? 'Order' : 'Orders'} â€¢ Advance: ${_formatMoney(item.advanceCollected)}',
+              '${item.bills} ${item.bills == 1 ? 'Order' : 'Orders'} • Advance: ${_formatMoney(item.advanceCollected)}',
           trailingTop: _formatMoney(item.totalAmount),
           trailingBottom: '${(share * 100).toStringAsFixed(1)}% share',
           progress: share,

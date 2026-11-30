@@ -1249,6 +1249,35 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
       return;
     }
 
+    if (_isCustomerPrefilled &&
+        _selectedOrderType != 'Spot Delivery' &&
+        _advanceAmount <= 0) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Proceed with Zero Advance?'),
+          content: const Text(
+            'You have entered ₹0 advance for this existing customer. Do you want to submit this order with zero advance?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primaryBlue,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Proceed'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true || !mounted) return;
+    }
+
     setState(() => _isSaving = true);
 
     try {

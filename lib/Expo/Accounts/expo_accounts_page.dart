@@ -742,7 +742,7 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
                       }
                       final double batchTotalCash = allOrders
                           .where((o) => _selectedCashOrderIds.contains(o.id))
-                          .fold(0.0, (sum, o) => sum + o.totalCashCollected);
+                          .fold(0.0, (sum, o) => sum + o.pendingCashToCollect);
                       return _buildBatchVerificationBottomBar(
                         selectedCount: _selectedCashOrderIds.length,
                         totalCash: batchTotalCash,
@@ -1256,10 +1256,11 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
               width: isSelected ? 2 : (isClaimedByOther ? 1.5 : 1),
             ),
           ),
+          surfaceTintColor: Colors.transparent,
           color: isSelected
               ? (widget.isDark
-                  ? primaryGreen.withValues(alpha: 0.12)
-                  : primaryGreen.withValues(alpha: 0.08))
+                  ? const Color(0xFF132D4A)
+                  : const Color(0xFFEBF5FF))
               : (widget.isDark ? const Color(0xFF0F243E) : Colors.white),
           child: InkWell(
             onTap: canSelectCash
