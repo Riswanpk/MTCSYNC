@@ -848,6 +848,147 @@ class ExpoOrder {
   }
 }
 
+/// Represents a single added or edited item produced by Excel catalog sync.
+class ExpoItemSyncChange {
+  final String mtcCode;
+  final String itemName;
+  final double gst;
+  final int gstType; // 0 = EXCLUDE, 1 = INCLUDE
+  final double gstAboveThreshold;
+  final double gstThreshold;
+  final bool isAdded;
+
+  final String? oldItemName;
+  final double? oldGst;
+  final int? oldGstType;
+  final double? oldGstAboveThreshold;
+  final double? oldGstThreshold;
+
+  const ExpoItemSyncChange({
+    required this.mtcCode,
+    required this.itemName,
+    required this.gst,
+    required this.gstType,
+    required this.gstAboveThreshold,
+    required this.gstThreshold,
+    required this.isAdded,
+    this.oldItemName,
+    this.oldGst,
+    this.oldGstType,
+    this.oldGstAboveThreshold,
+    this.oldGstThreshold,
+  });
+
+  factory ExpoItemSyncChange.fromMap(
+    Map<String, dynamic> m, {
+    required bool isAdded,
+  }) {
+    return ExpoItemSyncChange(
+      mtcCode: (m['mtc_code'] ?? '').toString(),
+      itemName: (m['item_name'] ?? '').toString(),
+      gst: (m['gst'] as num?)?.toDouble() ?? 0.0,
+      gstType: (m['gst_type'] as num?)?.toInt() ?? 0,
+      gstAboveThreshold: (m['gst_above_threshold'] as num?)?.toDouble() ?? 0.0,
+      gstThreshold: (m['gst_threshold'] as num?)?.toDouble() ?? 0.0,
+      isAdded: isAdded,
+      oldItemName: m['old_item_name']?.toString(),
+      oldGst: (m['old_gst'] as num?)?.toDouble(),
+      oldGstType: (m['old_gst_type'] as num?)?.toInt(),
+      oldGstAboveThreshold:
+          (m['old_gst_above_threshold'] as num?)?.toDouble(),
+      oldGstThreshold: (m['old_gst_threshold'] as num?)?.toDouble(),
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'mtc_code': mtcCode,
+      'item_name': itemName,
+      'gst': gst,
+      'gst_type': gstType,
+      'gst_above_threshold': gstAboveThreshold,
+      'gst_threshold': gstThreshold,
+      if (!isAdded) ...{
+        'old_item_name': oldItemName,
+        'old_gst': oldGst,
+        'old_gst_type': oldGstType,
+        'old_gst_above_threshold': oldGstAboveThreshold,
+        'old_gst_threshold': oldGstThreshold,
+      },
+    };
+  }
+
+  List<String> get changedFields {
+    if (isAdded) return const ['New Item'];
+    final fields = <String>[];
+    if (oldItemName != null && oldItemName != itemName) fields.add('Name');
+    if (oldGst != null && oldGst != gst) fields.add('GST %');
+    if (oldGstType != null && oldGstType != gstType) fields.add('GST Type');
+    if ((oldGstAboveThreshold ?? 0.0) != gstAboveThreshold ||
+        (oldGstThreshold ?? 0.0) != gstThreshold) {
+      fields.add('GST Schedule');
+    }
+    return fields;
+  }
+}
+
+/// Summary returned after syncing an uploaded Excel catalog into `expo.items`.
+class ExpoItemsSyncResult {
+  final String fileName;
+  final int totalRows;
+  final int addedCount;
+  final int editedCount;
+  final int unchangedCount;
+  final int skippedRows;
+  final int duplicateCodes;
+  final List<ExpoItemSyncChange> addedItems;
+  final List<ExpoItemSyncChange> editedItems;
+  final DateTime? createdAt;
+  final String? uploadedByName;
+
+  const ExpoItemsSyncResult({
+    required this.fileName,
+    required this.totalRows,
+    required this.addedCount,
+    required this.editedCount,
+    required this.unchangedCount,
+    this.skippedRows = 0,
+    this.duplicateCodes = 0,
+    required this.addedItems,
+    required this.editedItems,
+    this.createdAt,
+    this.uploadedByName,
+  });
+
+  factory ExpoItemsSyncResult.fromLogMap(Map<String, dynamic> row) {
+    final rawAdded = (row['added_items'] as List?) ?? const [];
+    final rawEdited = (row['edited_items'] as List?) ?? const [];
+    return ExpoItemsSyncResult(
+      fileName: (row['file_name'] ?? '').toString(),
+      totalRows: _toInt(row['total_rows']),
+      addedCount: _toInt(row['added_count']),
+      editedCount: _toInt(row['edited_count']),
+      unchangedCount: _toInt(row['unchanged_count']),
+      addedItems: rawAdded
+          .whereType<Map>()
+          .map((e) => ExpoItemSyncChange.fromMap(
+                Map<String, dynamic>.from(e),
+                isAdded: true,
+              ))
+          .toList(),
+      editedItems: rawEdited
+          .whereType<Map>()
+          .map((e) => ExpoItemSyncChange.fromMap(
+                Map<String, dynamic>.from(e),
+                isAdded: false,
+              ))
+          .toList(),
+      createdAt: _parseNullableDate(row['created_at']),
+      uploadedByName: row['uploaded_by_name']?.toString(),
+    );
+  }
+}
+
 /// Service handling all Expo operations on the Supabase `expo` schema
 /// (Postgres tables + Realtime + Storage).
 ///
@@ -861,6 +1002,7 @@ class ExpoService {
   static const String _ordersTable = 'orders';
   static const String _customersTable = 'customers';
   static const String _itemsTable = 'items';
+  static const String _itemUploadLogsTable = 'item_upload_logs';
   static const String _customerCouponsTable = 'customer_coupons';
 
   final Set<String> _autoConvertedExhibitionIds = {};
@@ -1769,7 +1911,7 @@ class ExpoService {
     return bucket.getPublicUrl(fileName);
   }
 
-  /// Fetches Item Name, GST, Rate, GST Type & Threshold rules by MTC code from
+  /// Fetches Item Name, GST, GST Type & Threshold rules by MTC code from
   /// the `expo.items` catalog table.
   Future<Map<String, dynamic>?> fetchItemDetailsByMtcCode(String mtcCode) async {
     final cleanCode = mtcCode.trim().toUpperCase();
@@ -1778,7 +1920,7 @@ class ExpoService {
     try {
       Map<String, dynamic>? row = await _table(_itemsTable)
           .select(
-              'mtc_code, item_name, gst, rate, gst_type, gst_above_threshold, gst_threshold')
+              'mtc_code, item_name, gst, gst_type, gst_above_threshold, gst_threshold')
           .eq('mtc_code', cleanCode)
           .maybeSingle();
 
@@ -1787,7 +1929,7 @@ class ExpoService {
           RegExp(r'^\d+$').hasMatch(cleanCode)) {
         row = await _table(_itemsTable)
             .select(
-                'mtc_code, item_name, gst, rate, gst_type, gst_above_threshold, gst_threshold')
+                'mtc_code, item_name, gst, gst_type, gst_above_threshold, gst_threshold')
             .eq('mtc_code', 'MTC$cleanCode')
             .maybeSingle();
       }
@@ -1797,7 +1939,6 @@ class ExpoService {
           'mtcCode': row['mtc_code'] ?? cleanCode,
           'itemName': row['item_name'] ?? '',
           'gst': (row['gst'] as num?)?.toDouble() ?? 18.0,
-          'rate': (row['rate'] as num?)?.toDouble(),
           'gstType': (row['gst_type'] as num?)?.toInt() ?? 0,
           'gstAboveThreshold':
               (row['gst_above_threshold'] as num?)?.toDouble() ?? 0.0,
@@ -1810,5 +1951,133 @@ class ExpoService {
 
     // API integration hook: external item API can be plugged in here.
     return null;
+  }
+
+  /// Returns the current total item count in `expo.items`.
+  Future<int> fetchExpoItemsCount() async {
+    return _table(_itemsTable).count(CountOption.exact);
+  }
+
+  /// Syncs converted catalog rows to `expo.items` in batches using `expo.sync_items_batch`,
+  /// updating only rows whose synced fields differ and inserting new items.
+  Future<ExpoItemsSyncResult> syncItemsCatalog(
+    List<Map<String, dynamic>> convertedItems, {
+    required String fileName,
+    int skippedRows = 0,
+    int duplicateCodes = 0,
+    void Function(int processed, int total)? onProgress,
+  }) async {
+    const int batchSize = 800;
+    final int total = convertedItems.length;
+    int addedCount = 0;
+    int editedCount = 0;
+    int unchangedCount = 0;
+    final List<ExpoItemSyncChange> addedItems = [];
+    final List<ExpoItemSyncChange> editedItems = [];
+
+    for (int offset = 0; offset < total; offset += batchSize) {
+      final int end = (offset + batchSize < total) ? offset + batchSize : total;
+      final chunk = convertedItems.sublist(offset, end);
+
+      final res = await _db.schema(ExpoSupabaseConfig.schema).rpc(
+        'sync_items_batch',
+        params: {'p_items': chunk},
+      );
+
+      if (res is Map) {
+        final map = Map<String, dynamic>.from(res);
+        addedCount += _toInt(map['added_count']);
+        editedCount += _toInt(map['edited_count']);
+        unchangedCount += _toInt(map['unchanged_count']);
+
+        final rawAdded = map['added_items'];
+        if (rawAdded is List) {
+          for (final item in rawAdded) {
+            if (item is Map) {
+              addedItems.add(ExpoItemSyncChange.fromMap(
+                Map<String, dynamic>.from(item),
+                isAdded: true,
+              ));
+            }
+          }
+        }
+
+        final rawEdited = map['edited_items'];
+        if (rawEdited is List) {
+          for (final item in rawEdited) {
+            if (item is Map) {
+              editedItems.add(ExpoItemSyncChange.fromMap(
+                Map<String, dynamic>.from(item),
+                isAdded: false,
+              ));
+            }
+          }
+        }
+      }
+
+      onProgress?.call(end, total);
+    }
+
+    final currentUser = FirebaseAuth.instance.currentUser;
+    String uploaderName = '';
+    if (currentUser != null) {
+      try {
+        final cache = UserCacheService.instance;
+        await cache.ensureLoaded();
+        uploaderName = cache.username ?? currentUser.email ?? '';
+      } catch (_) {}
+    }
+
+    // Store audit log (cap stored item snapshots at 500 per bucket to keep log lightweight)
+    try {
+      await _table(_itemUploadLogsTable).insert({
+        'file_name': fileName,
+        'total_rows': total,
+        'added_count': addedCount,
+        'edited_count': editedCount,
+        'unchanged_count': unchangedCount,
+        'added_items': addedItems.take(500).map((e) => e.toMap()).toList(),
+        'edited_items': editedItems.take(500).map((e) => e.toMap()).toList(),
+        'uploaded_by_id': currentUser?.uid ?? '',
+        'uploaded_by_name': uploaderName,
+      });
+    } catch (e) {
+      debugPrint('Failed to write expo.item_upload_logs: $e');
+    }
+
+    return ExpoItemsSyncResult(
+      fileName: fileName,
+      totalRows: total,
+      addedCount: addedCount,
+      editedCount: editedCount,
+      unchangedCount: unchangedCount,
+      skippedRows: skippedRows,
+      duplicateCodes: duplicateCodes,
+      addedItems: addedItems,
+      editedItems: editedItems,
+      createdAt: DateTime.now(),
+      uploadedByName: uploaderName,
+    );
+  }
+
+  /// Fetches recent Excel catalog upload summaries from `expo.item_upload_logs`.
+  Future<List<ExpoItemsSyncResult>> fetchRecentItemUploadLogs({
+    int limit = 10,
+  }) async {
+    try {
+      final rows = await _table(_itemUploadLogsTable)
+          .select()
+          .order('created_at', ascending: false)
+          .limit(limit);
+      return (rows as List)
+          .whereType<Map>()
+          .map((e) => ExpoItemsSyncResult.fromLogMap(
+                Map<String, dynamic>.from(e),
+              ))
+          .toList();
+    } catch (e) {
+      debugPrint('Failed to fetch expo.item_upload_logs: $e');
+      return [];
+    }
   }
 }

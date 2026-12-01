@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../expo_service.dart';
 import 'expo_admin_form.dart';
 import 'expo_excel_export_service.dart';
+import 'expo_items_excel_update_page.dart';
 import '../User/expo_user_mainpage.dart';
 
 const Color primaryBlue = Color(0xFF005BAC);
@@ -190,11 +191,51 @@ class _ExpoAdminPageState extends State<ExpoAdminPage> {
         appBar: AppBar(
           title: const Text(
             'Expo Exhibitions',
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
           ),
           backgroundColor: primaryBlue,
           foregroundColor: Colors.white,
           elevation: 0,
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 10, top: 8, bottom: 8),
+              child: Tooltip(
+                message: 'Items Update Excel',
+                child: TextButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const ExpoItemsExcelUpdatePage(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.upload_file_rounded, size: 17),
+                  label: const Text(
+                    'Items Excel',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: Colors.white.withValues(alpha: 0.16),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.35),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
           bottom: const TabBar(
             indicatorColor: primaryGreen,
             labelColor: Colors.white,

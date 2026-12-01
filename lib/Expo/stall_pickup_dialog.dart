@@ -433,6 +433,11 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
                     ),
                     const SizedBox(height: 4),
                     _infoLine(
+                      'Total Excluded GST',
+                      '₹${widget.order.totalExcludedGst.toStringAsFixed(2)}',
+                    ),
+                    const SizedBox(height: 4),
+                    _infoLine(
                       'Advance Paid (${widget.order.paymentMode})',
                       '₹${widget.order.advanceAmount.toStringAsFixed(2)}',
                     ),
@@ -555,29 +560,43 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 10),
-                InputDecorator(
-                  decoration: InputDecoration(
-                    labelText: _maxAllowedDiscount <= 0
-                        ? 'Discount (₹) — Not allowed (GST Included)'
-                        : 'Discount (₹) — Max: ₹${_maxAllowedDiscount.toStringAsFixed(2)}',
-                    prefixIcon: const Icon(Icons.discount_rounded,
-                        color: _kPrimaryBlue),
-                    filled: true,
-                    fillColor: isDark
-                        ? const Color(0xFF0F243E)
-                        : Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
+                const SizedBox(height: 12),
+                Text(
+                  _maxAllowedDiscount <= 0
+                      ? 'Discount (₹) — Not allowed (GST Included)'
+                      : 'Discount (₹) — Max: ₹${_maxAllowedDiscount.toStringAsFixed(2)}',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white70 : Colors.black54,
                   ),
-                  child: Text(
-                    _pickupDiscount.toStringAsFixed(2),
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF0F243E) : Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.discount_rounded,
+                        color: _kPrimaryBlue,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        _pickupDiscount.toStringAsFixed(2),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (requiresReceipt) ...[
