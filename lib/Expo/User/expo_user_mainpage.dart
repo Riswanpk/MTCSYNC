@@ -121,6 +121,57 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
     }
   }
 
+  Future<void> _confirmDeleteOrder(ExpoOrder order) async {
+    final billLabel =
+        order.billNumber != null ? '#${order.billNumber}' : order.shopName;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete Order $billLabel?'),
+        content: Text(
+          'This will permanently delete the order for "${order.shopName}" and all its uploaded receipt and item photos from the database.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await ExpoService.instance.deleteOrder(order);
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Order $billLabel deleted'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to delete order: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    }
+  }
+
   void _showOrderDetailsDialog(ExpoOrder order, bool isDark) {
     showDialog(
       context: context,
@@ -1516,6 +1567,8 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
           color: isDark ? const Color(0xFF0F243E) : Colors.white,
           child: InkWell(
             onTap: () => _showOrderDetailsDialog(order, isDark),
+            onLongPress:
+                widget.isAdminView ? () => _confirmDeleteOrder(order) : null,
             borderRadius: BorderRadius.circular(14),
             child: Padding(
               padding: const EdgeInsets.all(14),

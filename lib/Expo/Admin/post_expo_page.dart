@@ -38,6 +38,10 @@ class _PostExpoPageState extends State<PostExpoPage>
   String _fmtMoney(double v) =>
       '₹${NumberFormat('#,##,##0.00', 'en_IN').format(v)}';
 
+  bool _isTreatedAsSpotDelivery(ExpoOrder o) =>
+      o.orderType == 'Spot Delivery' ||
+      (o.orderType == 'Stall Delivery' && o.stallPickupStatus == 'Picked Up');
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -125,13 +129,20 @@ class _PostExpoPageState extends State<PostExpoPage>
               if (orderSnap.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
               }
-              final orders = orderSnap.data ?? [];
+              final orders = (orderSnap.data ?? [])
+                  .where((o) => o.status.toLowerCase() != 'cancelled')
+                  .toList();
+              final hasSpotOrders = orders.any(_isTreatedAsSpotDelivery);
               final prefBranches = orders
+                  .where((o) => !_isTreatedAsSpotDelivery(o))
                   .map((o) => o.preferredBranch.trim())
                   .where((b) => b.isNotEmpty && b != 'N/A')
                   .toSet()
                   .toList()
                 ..sort();
+              if (hasSpotOrders) {
+                prefBranches.insert(0, 'SPOT DELIVERY');
+              }
               final bookingBranches = orders
                   .where((o) => o.orderType == 'Booking')
                   .map((o) => o.preferredBranch.trim())
@@ -208,17 +219,25 @@ class _PostExpoPageState extends State<PostExpoPage>
       List<ExpoOrder> orders, List<String> branches, bool isDark) {
     final filtered = _selectedPrefSalesmanBranch == null
         ? orders
-        : orders
-            .where((o) =>
-                o.preferredBranch.trim() == _selectedPrefSalesmanBranch)
-            .toList();
-    final Map<String, ({int count, double total})> map = {};
+        : (_selectedPrefSalesmanBranch == 'SPOT DELIVERY'
+            ? orders.where(_isTreatedAsSpotDelivery).toList()
+            : orders
+                .where((o) =>
+                    !_isTreatedAsSpotDelivery(o) &&
+                    o.preferredBranch.trim() == _selectedPrefSalesmanBranch)
+                .toList());
+    final Map<String, ({int count, double total, double exclGst})> map = {};
     for (final o in filtered) {
-      final key = o.preferredSalesman.trim().isNotEmpty
-          ? o.preferredSalesman.trim()
-          : 'Unassigned';
-      final prev = map[key] ?? (count: 0, total: 0.0);
-      map[key] = (count: prev.count + 1, total: prev.total + o.totalAmount);
+      final rawSalesman = o.preferredSalesman.trim();
+      final key = (rawSalesman.isEmpty || rawSalesman.toUpperCase() == 'N/A')
+          ? 'N/A'
+          : rawSalesman;
+      final prev = map[key] ?? (count: 0, total: 0.0, exclGst: 0.0);
+      map[key] = (
+        count: prev.count + 1,
+        total: prev.total + o.totalAmount,
+        exclGst: prev.exclGst + o.totalExcludedGst,
+      );
     }
     final list = map.entries.toList()
       ..sort((a, b) => b.value.total.compareTo(a.value.total));
@@ -254,10 +273,10 @@ class _PostExpoPageState extends State<PostExpoPage>
                                 const TextStyle(fontWeight: FontWeight.bold)),
                         subtitle: Text('${e.value.count} orders'),
                         trailing: Text(
-                          _fmtMoney(e.value.total),
+                          '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
                           style: const TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 14,
+                              fontSize: 13.5,
                               color: _primaryGreen),
                         ),
                       ),
@@ -280,17 +299,20 @@ class _PostExpoPageState extends State<PostExpoPage>
     if (bookingOrders.isEmpty) {
       return const Center(child: Text('No booking/assigned orders.'));
     }
-    final Map<String, ({int delivered, int pending, double total})> map = {};
+    final Map<String, ({int delivered, int pending, double total, double exclGst})>
+        map = {};
     for (final o in bookingOrders) {
       final key = o.preferredBranch.trim().isNotEmpty
           ? o.preferredBranch.trim()
           : 'N/A';
-      final prev = map[key] ?? (delivered: 0, pending: 0, total: 0.0);
+      final prev =
+          map[key] ?? (delivered: 0, pending: 0, total: 0.0, exclGst: 0.0);
       final done = o.isBranchDelivered;
       map[key] = (
         delivered: prev.delivered + (done ? 1 : 0),
         pending: prev.pending + (done ? 0 : 1),
         total: prev.total + o.totalAmount,
+        exclGst: prev.exclGst + o.totalExcludedGst,
       );
     }
     final list = map.entries.toList()
@@ -325,10 +347,10 @@ class _PostExpoPageState extends State<PostExpoPage>
                   subtitle: Text(
                       'Delivered: ${e.value.delivered} • Pending: ${e.value.pending}'),
                   trailing: Text(
-                    _fmtMoney(e.value.total),
+                    '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
                     style: const TextStyle(
                         fontWeight: FontWeight.bold,
-                        fontSize: 13.5,
+                        fontSize: 13,
                         color: _primaryBlue),
                   ),
                 ),
@@ -341,12 +363,24 @@ class _PostExpoPageState extends State<PostExpoPage>
   }
 
   Widget _buildItemwiseSalesTab(List<ExpoOrder> orders, bool isDark) {
-    final Map<String, ({int qty, double total})> map = {};
+    final Map<String, ({int qty, double total, double exclGst})> map = {};
     for (final o in orders) {
       for (final it in o.items) {
         final key = it.itemName.trim().isNotEmpty ? it.itemName.trim() : it.mtcCode;
-        final prev = map[key] ?? (qty: 0, total: 0.0);
-        map[key] = (qty: prev.qty + it.qty, total: prev.total + it.total);
+        final prev = map[key] ?? (qty: 0, total: 0.0, exclGst: 0.0);
+        final itemExclGst = it.gstType == 0
+            ? ExpoOrderItem.calculateGstAmount(
+                it.qty,
+                it.rate,
+                it.gst,
+                gstType: 0,
+              )
+            : 0.0;
+        map[key] = (
+          qty: prev.qty + it.qty,
+          total: prev.total + it.total,
+          exclGst: prev.exclGst + itemExclGst,
+        );
       }
     }
     final list = map.entries.toList()
@@ -373,10 +407,10 @@ class _PostExpoPageState extends State<PostExpoPage>
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
             subtitle: Text('Qty Sold: ${e.value.qty}'),
             trailing: Text(
-              _fmtMoney(e.value.total),
+              '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
               style: const TextStyle(
                   fontWeight: FontWeight.bold,
-                  fontSize: 13.5,
+                  fontSize: 13,
                   color: _primaryGreen),
             ),
           ),

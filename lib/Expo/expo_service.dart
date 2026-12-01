@@ -1043,8 +1043,8 @@ class ExpoService {
     }
   }
 
-  /// Returns the sum of `advance_amount` paid by a customer across all orders
-  /// (all payment methods) in the given exhibition.
+  /// Returns the sum of `advance_amount` paid by a customer across Booking
+  /// orders only (excludes Spot Delivery and Stall Delivery) in the given exhibition.
   Future<double> getCustomerTotalAdvance({
     required String exhibitionName,
     required String phone,
@@ -1053,13 +1053,13 @@ class ExpoService {
     if (cleanPhone.isEmpty) return 0.0;
     try {
       final rows = await _table(_ordersTable)
-          .select('advance_amount, pickup_amount')
+          .select('advance_amount')
           .eq('exhibition_name', exhibitionName)
-          .eq('phone', cleanPhone);
+          .eq('phone', cleanPhone)
+          .eq('order_type', 'Booking');
       double total = 0.0;
       for (final row in (rows as List)) {
-        final m = row as Map;
-        total += _toDouble(m['advance_amount']) + _toDouble(m['pickup_amount']);
+        total += _toDouble((row as Map)['advance_amount']);
       }
       return total;
     } catch (e) {
@@ -1287,6 +1287,39 @@ class ExpoService {
   Future<void> updateOrder(String orderId, ExpoOrder order) async {
     final row = order.toMap();
     await _table(_ordersTable).update(row).eq('id', orderId);
+  }
+
+  /// Permanently deletes an order and any uploaded receipt/item/delivery images
+  /// from Supabase Storage.
+  Future<void> deleteOrder(ExpoOrder order) async {
+    final urls = <String>[
+      if (order.paymentProofUrl != null && order.paymentProofUrl!.isNotEmpty)
+        order.paymentProofUrl!,
+      if (order.pickupPaymentProofUrl != null &&
+          order.pickupPaymentProofUrl!.isNotEmpty)
+        order.pickupPaymentProofUrl!,
+      if (order.deliveryPhotoUrl != null && order.deliveryPhotoUrl!.isNotEmpty)
+        order.deliveryPhotoUrl!,
+      for (final it in order.items)
+        if (it.photoUrl != null && it.photoUrl!.isNotEmpty) it.photoUrl!,
+    ];
+
+    for (final url in urls) {
+      try {
+        final uri = Uri.tryParse(url);
+        if (uri == null) continue;
+        final idx = uri.pathSegments.indexOf('public');
+        if (idx >= 0 && idx + 2 < uri.pathSegments.length) {
+          final bucket = uri.pathSegments[idx + 1];
+          final objectPath = uri.pathSegments.sublist(idx + 2).join('/');
+          await _db.storage.from(bucket).remove([objectPath]);
+        }
+      } catch (e) {
+        debugPrint('Error deleting storage file for order ${order.id}: $e');
+      }
+    }
+
+    await _table(_ordersTable).delete().eq('id', order.id);
   }
 
   /// Updates customer details across one or more expo orders.
@@ -1674,10 +1707,6 @@ class ExpoService {
     });
 
     return filtered;
-  }
-
-  Future<void> deleteOrder(String orderId) async {
-    await _table(_ordersTable).delete().eq('id', orderId);
   }
 
   // --- Helpers for User Selection & Salesmen Filtering ---

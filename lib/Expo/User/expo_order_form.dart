@@ -968,18 +968,22 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
               'Total Advance (Cash + $label) cannot exceed Net Total',
             );
             return false;
-          } else if (!_isCustomerPrefilled && totalSplit <= 0) {
+          } else if ((!_isCustomerPrefilled ||
+                  (_existingCustomerTotalAdvance ?? 0.0) <= 0) &&
+              totalSplit <= 0) {
             _showSnack(
-              'New customers must pay an advance amount before submitting',
+              'Customers without a prior Booking advance must pay an advance before submitting',
             );
             return false;
           }
         } else if (_selectedOrderType != 'Spot Delivery') {
           final advanceEntered =
               double.tryParse(_advanceController.text.trim()) ?? 0.0;
-          if (!_isCustomerPrefilled && advanceEntered <= 0) {
+          if ((!_isCustomerPrefilled ||
+                  (_existingCustomerTotalAdvance ?? 0.0) <= 0) &&
+              advanceEntered <= 0) {
             _showSnack(
-              'New customers must pay an advance amount before submitting',
+              'Customers without a prior Booking advance must pay an advance before submitting',
             );
             return false;
           }
@@ -1275,6 +1279,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
     }
 
     if (_isCustomerPrefilled &&
+        (_existingCustomerTotalAdvance ?? 0.0) > 0 &&
         _selectedOrderType != 'Spot Delivery' &&
         _advanceAmount <= 0) {
       final proceed = await showDialog<bool>(
