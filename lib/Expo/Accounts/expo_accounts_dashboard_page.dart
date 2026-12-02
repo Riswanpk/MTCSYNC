@@ -1373,6 +1373,15 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
           progress: share,
           barColor: isEven ? primaryBlue : primaryGreen,
           isDark: isDark,
+          onTap: (advanceOnly && item.title != 'SPOT DELIVERY')
+              ? () => _showBranchAdvancePaymentBreakdown(
+                    context,
+                    branchName: item.title,
+                    orders: orders,
+                    selectedDay: selectedDay,
+                    isDark: isDark,
+                  )
+              : null,
         );
       },
     );
@@ -1381,9 +1390,16 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
   // ---------------------------------------------------------------------------
   // 2. PAYMENT MODE AMOUNTS REPORT (Cash vs Bank / UPI)
   // ---------------------------------------------------------------------------
-  Widget _buildPaymentModeReport(
-    List<ExpoOrder> orders,
-    bool isDark, {
+  ({
+    List<_AggRow> list,
+    List<({int? billNumber, String shopName, double amount, bool verified})>
+        cashBills,
+    List<({int? billNumber, String shopName, double amount, bool verified})>
+        onlineBills,
+    double grandAdvance,
+    double grandTotal,
+  }) _computePaymentModeBreakdown(
+    List<ExpoOrder> orders, {
     DateTime? selectedDay,
   }) {
     final cashRow = _AggRow(title: 'Cash');
@@ -1491,6 +1507,263 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
         .where((r) => r.bills > 0 || r.advanceCollected > 0)
         .toList()
       ..sort((a, b) => b.advanceCollected.compareTo(a.advanceCollected));
+
+    return (
+      list: list,
+      cashBills: cashBills,
+      onlineBills: onlineBills,
+      grandAdvance: grandAdvance,
+      grandTotal: grandTotal,
+    );
+  }
+
+  void _showBranchAdvancePaymentBreakdown(
+    BuildContext context, {
+    required String branchName,
+    required List<ExpoOrder> orders,
+    required DateTime? selectedDay,
+    required bool isDark,
+  }) {
+    final branchOrders = orders.where((o) {
+      if (_isTreatedAsSpotDelivery(o)) return false;
+      final rawPref = o.preferredBranch.trim();
+      final branch = (rawPref.isNotEmpty && rawPref.toUpperCase() != 'N/A')
+          ? rawPref.toUpperCase()
+          : (o.createdUserBranch.trim().isNotEmpty
+              ? o.createdUserBranch.trim().toUpperCase()
+              : 'UNASSIGNED');
+      return branch == branchName;
+    }).toList();
+
+    final breakdown =
+        _computePaymentModeBreakdown(branchOrders, selectedDay: selectedDay);
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+          ),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF132238) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 16, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              branchName,
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF0A1628),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Advance Breakdown (Excl. Spot & Picked-up Stall)',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? Colors.white60
+                                    : Colors.blueGrey.shade600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        _formatMoney(breakdown.grandAdvance),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: primaryGreen,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  child: breakdown.list.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.all(28),
+                          child: Text(
+                            'No advance payments for $branchName (excluding Spot Delivery and Picked-up Stall Delivery).',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: isDark ? Colors.white60 : Colors.black54,
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.all(16),
+                          itemCount: breakdown.list.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (_, idx) {
+                            final item = breakdown.list[idx];
+                            final share = breakdown.grandAdvance > 0
+                                ? (item.advanceCollected /
+                                    breakdown.grandAdvance)
+                                : 0.0;
+                            final isCash = item.title == 'Cash';
+                            final modeColor =
+                                isCash ? primaryGreen : primaryBlue;
+                            final modeIcon = isCash
+                                ? Icons.payments_rounded
+                                : Icons.account_balance_rounded;
+                            return Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF0F243E)
+                                    : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: modeColor.withValues(alpha: 0.28),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(8),
+                                        decoration: BoxDecoration(
+                                          color: modeColor.withValues(
+                                              alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Icon(modeIcon,
+                                            color: modeColor, size: 18),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              item.title,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 14,
+                                                color: isDark
+                                                    ? Colors.white
+                                                    : const Color(0xFF0A1628),
+                                              ),
+                                            ),
+                                            Text(
+                                              '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • ${(share * 100).toStringAsFixed(1)}% of branch advance',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: isDark
+                                                    ? Colors.white60
+                                                    : Colors.blueGrey.shade600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Text(
+                                        _formatMoney(item.advanceCollected),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                          color: modeColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: LinearProgressIndicator(
+                                      value: share.clamp(0.0, 1.0),
+                                      minHeight: 6,
+                                      backgroundColor:
+                                          modeColor.withValues(alpha: 0.12),
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                          modeColor),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 12,
+                                    runSpacing: 4,
+                                    children: [
+                                      Text(
+                                        'Verified: ${_formatMoney(item.verifiedAdvance)}',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: primaryGreen,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Pending: ${_formatMoney(item.pendingAdvance)}',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFFE65100),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPaymentModeReport(
+    List<ExpoOrder> orders,
+    bool isDark, {
+    DateTime? selectedDay,
+  }) {
+    final breakdown =
+        _computePaymentModeBreakdown(orders, selectedDay: selectedDay);
+    final list = breakdown.list;
+    final cashBills = breakdown.cashBills;
+    final onlineBills = breakdown.onlineBills;
+    final grandAdvance = breakdown.grandAdvance;
+    final grandTotal = breakdown.grandTotal;
 
     return SliverList.separated(
       itemCount: list.length,
@@ -2126,8 +2399,12 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
     required double progress,
     required Color barColor,
     required bool isDark,
+    VoidCallback? onTap,
   }) {
-    return Container(
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF132238) : Colors.white,
@@ -2220,6 +2497,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

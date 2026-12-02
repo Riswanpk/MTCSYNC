@@ -82,11 +82,8 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
     super.dispose();
   }
 
-  String _customerKeyForOrder(ExpoOrder order) {
-    final cleanPhone = ExpoService.normalizeCustomerPhone(order.phone);
-    if (cleanPhone.isNotEmpty) return cleanPhone;
-    return 'name:${order.customerName.trim().toLowerCase()}|${order.shopName.trim().toLowerCase()}';
-  }
+  String _customerKeyForOrder(ExpoOrder order) =>
+      ExpoService.customerKeyForOrder(order);
 
   int _couponsForAmount(double amount) {
     final minAmt = _selectedMinCouponAmount;
@@ -100,17 +97,18 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
       _error = null;
     });
     try {
-      final results = await Future.wait([
-        _expoService.fetchOrdersForExhibition(exhibitionId),
-        _expoService.fetchCustomerCouponsForExhibition(exhibitionId),
-        _expoService.fetchCustomerCouponSerialsForExhibition(exhibitionId),
-      ]);
+      final orders =
+          await _expoService.fetchOrdersForExhibition(exhibitionId);
+      final reconciled = await _expoService.reconcileExhibitionCoupons(
+        exhibitionId,
+        preloadedOrders: orders,
+        minCouponAmount: _selectedMinCouponAmount,
+      );
       if (!mounted) return;
       setState(() {
-        _orders = results[0] as List<ExpoOrder>;
-        _couponsTakenByKey = results[1] as Map<String, int>;
-        _couponSerialsByKey =
-            results[2] as Map<String, List<Map<String, dynamic>>>;
+        _orders = orders;
+        _couponsTakenByKey = reconciled.couponsTaken;
+        _couponSerialsByKey = reconciled.couponSerials;
         _isLoading = false;
       });
     } catch (e) {

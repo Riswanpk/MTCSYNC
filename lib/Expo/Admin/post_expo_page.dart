@@ -398,20 +398,55 @@ class _PostExpoPageState extends State<PostExpoPage>
           color: isDark ? const Color(0xFF0F243E) : Colors.white,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: _primaryBlue.withValues(alpha: 0.12),
-              child: const Icon(Icons.inventory_2_rounded, color: _primaryBlue),
-            ),
-            title: Text(e.key,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-            subtitle: Text('Qty Sold: ${e.value.qty}'),
-            trailing: Text(
-              '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
-              style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                  color: _primaryGreen),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  backgroundColor: _primaryBlue.withValues(alpha: 0.12),
+                  child: const Icon(Icons.inventory_2_rounded,
+                      color: _primaryBlue),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        e.key,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Qty Sold: ${e.value.qty}',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: isDark ? Colors.white70 : Colors.black54,
+                            ),
+                          ),
+                          Text(
+                            '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: _primaryGreen,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         );

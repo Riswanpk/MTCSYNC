@@ -191,11 +191,12 @@ class _ExpoCouponManagePageState extends State<ExpoCouponManagePage> {
 
     setState(() => _isSaving = true);
     try {
-      // Re-fetch latest from Supabase to prevent concurrent issue/duplicate race conditions
-      final latestSerialsMap = await ExpoService.instance
-          .fetchCustomerCouponSerialsForExhibition(widget.exhibitionId);
-      final latestTakenMap = await ExpoService.instance
-          .fetchCustomerCouponsForExhibition(widget.exhibitionId);
+      // Re-fetch & reconcile latest from Supabase to release deleted-order serials
+      // and prevent concurrent issue/duplicate race conditions
+      final reconciled = await ExpoService.instance
+          .reconcileExhibitionCoupons(widget.exhibitionId);
+      final latestSerialsMap = reconciled.couponSerials;
+      final latestTakenMap = reconciled.couponsTaken;
       final latestTaken = latestTakenMap[widget.customerKey] ?? 0;
       final latestCustomerSerials =
           List<Map<String, dynamic>>.from(latestSerialsMap[widget.customerKey] ?? []);

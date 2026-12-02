@@ -1462,6 +1462,13 @@ class ExpoService {
     }
 
     await _table(_ordersTable).delete().eq('id', order.id);
+
+    try {
+      await reconcileExhibitionCoupons(order.exhibitionId);
+    } catch (e) {
+      debugPrint(
+          'Error reconciling coupons after deleting order ${order.id}: $e');
+    }
   }
 
   /// Updates customer details across one or more expo orders.
@@ -1694,6 +1701,133 @@ class ExpoService {
     return digits;
   }
 
+  /// Derives the exhibition coupon grouping key for [order].
+  static String customerKeyForOrder(ExpoOrder order) {
+    final cleanPhone = normalizeCustomerPhone(order.phone);
+    if (cleanPhone.isNotEmpty) return cleanPhone;
+    return 'name:${order.customerName.trim().toLowerCase()}|${order.shopName.trim().toLowerCase()}';
+  }
+
+  Future<void> _syncOrderCouponTakenFlag({
+    required String exhibitionId,
+    required String customerKey,
+    required bool couponTaken,
+  }) async {
+    final cleanKey = normalizeCustomerPhone(customerKey);
+    if (cleanKey.isEmpty) return;
+    try {
+      final query = _table(_ordersTable)
+          .update({'coupon_taken': couponTaken})
+          .eq('exhibition_id', exhibitionId);
+      if (cleanKey.length == 10) {
+        await query.ilike('phone', '%$cleanKey');
+      } else {
+        await query.eq('phone', cleanKey);
+      }
+    } catch (e) {
+      debugPrint('Error syncing coupon_taken on orders: $e');
+    }
+  }
+
+  /// Reconciles `expo.customer_coupons` against active orders in [exhibitionId]
+  /// so deleted or reduced orders release orphaned or excess coupon serials.
+  Future<({
+    Map<String, int> couponsTaken,
+    Map<String, List<Map<String, dynamic>>> couponSerials,
+  })> reconcileExhibitionCoupons(
+    String exhibitionId, {
+    List<ExpoOrder>? preloadedOrders,
+    double? minCouponAmount,
+  }) async {
+    final orders =
+        preloadedOrders ?? await fetchOrdersForExhibition(exhibitionId);
+
+    double minAmt = minCouponAmount ?? 10000.0;
+    if (minCouponAmount == null) {
+      try {
+        final exRow = await _table(_exhibitionsTable)
+            .select('min_coupon_amount')
+            .eq('id', exhibitionId)
+            .maybeSingle();
+        final fetchedMin = _toDouble(exRow?['min_coupon_amount']);
+        if (fetchedMin > 0) minAmt = fetchedMin;
+      } catch (e) {
+        debugPrint('Error fetching min_coupon_amount for $exhibitionId: $e');
+      }
+    }
+
+    final paidByKey = <String, double>{};
+    for (final o in orders) {
+      final key = customerKeyForOrder(o);
+      paidByKey[key] = (paidByKey[key] ?? 0.0) + o.totalPaidAmount;
+    }
+
+    final eligibleByKey = <String, int>{};
+    for (final entry in paidByKey.entries) {
+      final paid = entry.value;
+      eligibleByKey[entry.key] =
+          (minAmt > 0 && paid >= minAmt) ? (paid ~/ minAmt) : 0;
+    }
+
+    final rows = await _table(_customerCouponsTable)
+        .select('customer_phone, coupons_taken, coupon_serials')
+        .eq('exhibition_id', exhibitionId);
+
+    final couponsTaken = <String, int>{};
+    final couponSerials = <String, List<Map<String, dynamic>>>{};
+
+    for (final row in rows) {
+      final phone = (row['customer_phone'] ?? '').toString();
+      if (phone.isEmpty) continue;
+
+      final eligible = eligibleByKey[phone] ?? 0;
+      final taken = _toInt(row['coupons_taken']);
+      final rawSerials = row['coupon_serials'];
+      final serials = rawSerials is List
+          ? rawSerials
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
+
+      if (eligible <= 0) {
+        await _table(_customerCouponsTable)
+            .delete()
+            .eq('exhibition_id', exhibitionId)
+            .eq('customer_phone', phone);
+        continue;
+      }
+
+      final newTaken = taken.clamp(0, eligible);
+      final newSerials = serials.length > newTaken
+          ? serials.take(newTaken).toList()
+          : serials;
+
+      if (newTaken != taken || newSerials.length != serials.length) {
+        await _table(_customerCouponsTable).update({
+          'coupons_taken': newTaken,
+          'coupon_serials': newSerials,
+        }).eq('exhibition_id', exhibitionId).eq('customer_phone', phone);
+
+        if (newTaken == 0) {
+          await _syncOrderCouponTakenFlag(
+            exhibitionId: exhibitionId,
+            customerKey: phone,
+            couponTaken: false,
+          );
+        }
+      }
+
+      couponsTaken[phone] = newTaken;
+      couponSerials[phone] = newSerials;
+    }
+
+    return (
+      couponsTaken: couponsTaken,
+      couponSerials: couponSerials,
+    );
+  }
+
   /// Fetches cumulative coupons taken per customer key for an exhibition.
   Future<Map<String, int>> fetchCustomerCouponsForExhibition(
       String exhibitionId) async {
@@ -1745,22 +1879,18 @@ class ExpoService {
     };
     if (couponSerials != null) {
       payload['coupon_serials'] = couponSerials;
+    } else if (safeCount == 0) {
+      payload['coupon_serials'] = const <Map<String, dynamic>>[];
     }
     await _table(_customerCouponsTable).upsert(
       payload,
       onConflict: 'exhibition_id,customer_phone',
     );
-    final cleanKey = normalizeCustomerPhone(customerPhone);
-    if (cleanKey.isNotEmpty) {
-      try {
-        await _table(_ordersTable)
-            .update({'coupon_taken': safeCount > 0})
-            .eq('exhibition_id', exhibitionId)
-            .eq('phone', cleanKey);
-      } catch (e) {
-        debugPrint('Error syncing coupon_taken on orders: $e');
-      }
-    }
+    await _syncOrderCouponTakenFlag(
+      exhibitionId: exhibitionId,
+      customerKey: customerPhone,
+      couponTaken: safeCount > 0,
+    );
   }
 
   Stream<List<ExpoOrder>> streamAllOrders() {
