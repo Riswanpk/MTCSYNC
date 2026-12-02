@@ -420,6 +420,48 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
                     ],
                   ),
                 ],
+                if (order.deliveryPhotoUrl != null &&
+                    order.deliveryPhotoUrl!.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  InkWell(
+                    onTap: () {
+                      _showImagePreviewDialog(
+                        context,
+                        order.deliveryPhotoUrl!,
+                        'Delivery Photo - ${order.shopName}',
+                      );
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: primaryGreen.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: primaryGreen.withValues(alpha: 0.35)),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.local_shipping_rounded,
+                              color: primaryGreen, size: 18),
+                          SizedBox(width: 8),
+                          Text(
+                            'View Delivery Photo',
+                            style: TextStyle(
+                              color: primaryGreen,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                          Spacer(),
+                          Icon(Icons.open_in_new_rounded,
+                              color: primaryGreen, size: 16),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 const Divider(),
                 const SizedBox(height: 8),
@@ -714,16 +756,18 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
                   style: TextStyle(color: Colors.white)),
             ),
           ],
-          if (order.status != 'Completed' &&
-              !order.couponTaken &&
-              _selectedExhibition != null &&
-              !(order.orderType == 'Stall Delivery' &&
-                  order.stallPickupStatus == 'Picked Up'))
+          if (_selectedExhibition != null &&
+              (widget.isAdminView ||
+                  (order.status != 'Completed' &&
+                      !order.couponTaken &&
+                      !(order.orderType == 'Stall Delivery' &&
+                          order.stallPickupStatus == 'Picked Up'))))
             OutlinedButton.icon(
               onPressed: () {
                 final ex = _selectedExhibition!;
                 Navigator.of(ctx).pop();
-                if (order.orderType == 'Stall Delivery' &&
+                if (!widget.isAdminView &&
+                    order.orderType == 'Stall Delivery' &&
                     order.stallPickupStatus == 'Picked Up') {
                   showStallPickupPaymentDialog(
                     context,
@@ -1576,6 +1620,10 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
       itemBuilder: (context, index) {
         final order = orders[index];
         final typeColor = _getOrderTypeColor(order.orderType);
+        final bool isPickedUpAndVerified =
+            order.orderType == 'Stall Delivery' &&
+            order.stallPickupStatus == 'Picked Up' &&
+            order.status == 'Completed';
 
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
@@ -1583,11 +1631,16 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
             side: BorderSide(
-              color:
-                  isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.06),
+              color: isPickedUpAndVerified
+                  ? primaryGreen.withValues(alpha: 0.45)
+                  : (isDark
+                      ? Colors.white12
+                      : Colors.black.withValues(alpha: 0.06)),
             ),
           ),
-          color: isDark ? const Color(0xFF0F243E) : Colors.white,
+          color: isPickedUpAndVerified
+              ? (isDark ? const Color(0xFF0E2C24) : const Color(0xFFF0FDF4))
+              : (isDark ? const Color(0xFF0F243E) : Colors.white),
           child: InkWell(
             onTap: () => _showOrderDetailsDialog(order, isDark),
             onLongPress:
@@ -1611,25 +1664,45 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
                           ),
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: typeColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: typeColor, width: 1),
-                        ),
-                        child: Text(
-                          order.orderType == 'Stall Delivery' &&
-                                  order.stallPickupStatus == 'Picked Up'
-                              ? 'Stall Delivery → Picked Up'
-                              : order.orderType,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: typeColor,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: typeColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: typeColor, width: 1),
+                            ),
+                            child: Text(
+                              order.orderType == 'Stall Delivery' &&
+                                      order.stallPickupStatus == 'Picked Up'
+                                  ? 'Stall Delivery → Picked Up'
+                                  : order.orderType,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: typeColor,
+                              ),
+                            ),
                           ),
-                        ),
+                          if (order.orderType == 'Stall Delivery' &&
+                              order.stallPickupStatus != 'Picked Up' &&
+                              order.status == 'Completed') ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Initial Verification Done',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? const Color(0xFFFFD54F)
+                                    : const Color(0xFFB78103),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ],
                   ),

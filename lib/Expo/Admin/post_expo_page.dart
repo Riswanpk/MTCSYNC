@@ -18,6 +18,12 @@ class _PostExpoPageState extends State<PostExpoPage>
   String? _selectedExhibitionId;
   String? _selectedPrefSalesmanBranch;
   String? _selectedDeliveryBranch;
+  final TextEditingController _salesmanSearchCtrl = TextEditingController();
+  final TextEditingController _deliverySearchCtrl = TextEditingController();
+  final TextEditingController _itemwiseSearchCtrl = TextEditingController();
+  String _salesmanQuery = '';
+  String _deliveryQuery = '';
+  String _itemwiseQuery = '';
   late final Stream<List<Exhibition>> _exhibitionsStream;
   String? _ordersStreamExId;
   Stream<List<ExpoOrder>>? _ordersStream;
@@ -31,8 +37,51 @@ class _PostExpoPageState extends State<PostExpoPage>
 
   @override
   void dispose() {
+    _salesmanSearchCtrl.dispose();
+    _deliverySearchCtrl.dispose();
+    _itemwiseSearchCtrl.dispose();
     _tabController.dispose();
     super.dispose();
+  }
+
+  Widget _buildTabSearchBar({
+    required TextEditingController controller,
+    required String hint,
+    required String query,
+    required ValueChanged<String> onChanged,
+    required bool isDark,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+      child: TextField(
+        controller: controller,
+        onChanged: onChanged,
+        decoration: InputDecoration(
+          hintText: hint,
+          prefixIcon: const Icon(Icons.search_rounded, color: _primaryBlue),
+          suffixIcon: query.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () {
+                    controller.clear();
+                    onChanged('');
+                  },
+                )
+              : null,
+          filled: true,
+          fillColor: isDark ? const Color(0xFF0F243E) : Colors.white,
+          isDense: true,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: _primaryBlue.withValues(alpha: 0.25)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: _primaryBlue.withValues(alpha: 0.2)),
+          ),
+        ),
+      ),
+    );
   }
 
   String _fmtMoney(double v) =>
@@ -239,7 +288,10 @@ class _PostExpoPageState extends State<PostExpoPage>
         exclGst: prev.exclGst + o.totalExcludedGst,
       );
     }
-    final list = map.entries.toList()
+    final q = _salesmanQuery.trim().toLowerCase();
+    final list = map.entries
+        .where((e) => q.isEmpty || e.key.toLowerCase().contains(q))
+        .toList()
       ..sort((a, b) => b.value.total.compareTo(a.value.total));
     return Column(
       children: [
@@ -248,6 +300,13 @@ class _PostExpoPageState extends State<PostExpoPage>
           _selectedPrefSalesmanBranch,
           (val) => setState(() => _selectedPrefSalesmanBranch = val),
           isDark,
+        ),
+        _buildTabSearchBar(
+          controller: _salesmanSearchCtrl,
+          hint: 'Search salesman...',
+          query: _salesmanQuery,
+          onChanged: (v) => setState(() => _salesmanQuery = v),
+          isDark: isDark,
         ),
         Expanded(
           child: list.isEmpty
@@ -262,22 +321,60 @@ class _PostExpoPageState extends State<PostExpoPage>
                       color: isDark ? const Color(0xFF0F243E) : Colors.white,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12)),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: _primaryBlue.withValues(alpha: 0.12),
-                          child: const Icon(Icons.person_pin_rounded,
-                              color: _primaryBlue),
-                        ),
-                        title: Text(e.key,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('${e.value.count} orders'),
-                        trailing: Text(
-                          '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13.5,
-                              color: _primaryGreen),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CircleAvatar(
+                              backgroundColor:
+                                  _primaryBlue.withValues(alpha: 0.12),
+                              child: const Icon(Icons.person_pin_rounded,
+                                  color: _primaryBlue),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    e.key,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 12,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        '${e.value.count} orders',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: isDark
+                                              ? Colors.white70
+                                              : Colors.black54,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13.5,
+                                          color: _primaryGreen,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     );
@@ -315,7 +412,10 @@ class _PostExpoPageState extends State<PostExpoPage>
         exclGst: prev.exclGst + o.totalExcludedGst,
       );
     }
-    final list = map.entries.toList()
+    final q = _deliveryQuery.trim().toLowerCase();
+    final list = map.entries
+        .where((e) => q.isEmpty || e.key.toLowerCase().contains(q))
+        .toList()
       ..sort((a, b) => b.value.total.compareTo(a.value.total));
     return Column(
       children: [
@@ -324,6 +424,13 @@ class _PostExpoPageState extends State<PostExpoPage>
           _selectedDeliveryBranch,
           (val) => setState(() => _selectedDeliveryBranch = val),
           isDark,
+        ),
+        _buildTabSearchBar(
+          controller: _deliverySearchCtrl,
+          hint: 'Search branch...',
+          query: _deliveryQuery,
+          onChanged: (v) => setState(() => _deliveryQuery = v),
+          isDark: isDark,
         ),
         Expanded(
           child: ListView.builder(
@@ -336,22 +443,58 @@ class _PostExpoPageState extends State<PostExpoPage>
                 color: isDark ? const Color(0xFF0F243E) : Colors.white,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12)),
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: _primaryGreen.withValues(alpha: 0.15),
-                    child: const Icon(Icons.local_shipping_rounded,
-                        color: _primaryGreen),
-                  ),
-                  title: Text(e.key,
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text(
-                      'Delivered: ${e.value.delivered} • Pending: ${e.value.pending}'),
-                  trailing: Text(
-                    '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: _primaryBlue),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        backgroundColor: _primaryGreen.withValues(alpha: 0.15),
+                        child: const Icon(Icons.local_shipping_rounded,
+                            color: _primaryGreen),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              e.key,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'Delivered: ${e.value.delivered} • Pending: ${e.value.pending}',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: isDark
+                                        ? Colors.white70
+                                        : Colors.black54,
+                                  ),
+                                ),
+                                Text(
+                                  '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    color: _primaryBlue,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               );
@@ -383,74 +526,139 @@ class _PostExpoPageState extends State<PostExpoPage>
         );
       }
     }
-    final list = map.entries.toList()
+    final q = _itemwiseQuery.trim().toLowerCase();
+    final list = map.entries
+        .where((e) => q.isEmpty || e.key.toLowerCase().contains(q))
+        .toList()
       ..sort((a, b) => b.value.total.compareTo(a.value.total));
-    if (list.isEmpty) {
-      return const Center(child: Text('No items sold.'));
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.all(14),
-      itemCount: list.length,
-      itemBuilder: (context, i) {
-        final e = list[i];
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          color: isDark ? const Color(0xFF0F243E) : Colors.white,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final double filteredTotal =
+        list.fold<double>(0.0, (sum, e) => sum + e.value.total);
+    final double filteredExclGst =
+        list.fold<double>(0.0, (sum, e) => sum + e.value.exclGst);
+    final int filteredQty =
+        list.fold<int>(0, (sum, e) => sum + e.value.qty);
+    return Column(
+      children: [
+        _buildTabSearchBar(
+          controller: _itemwiseSearchCtrl,
+          hint: 'Search item name or MTC code...',
+          query: _itemwiseQuery,
+          onChanged: (v) => setState(() => _itemwiseQuery = v),
+          isDark: isDark,
+        ),
+        if (list.isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF0F243E)
+                  : _primaryBlue.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _primaryBlue.withValues(alpha: isDark ? 0.35 : 0.25),
+              ),
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
-                CircleAvatar(
-                  backgroundColor: _primaryBlue.withValues(alpha: 0.12),
-                  child: const Icon(Icons.inventory_2_rounded,
-                      color: _primaryBlue),
+                Text(
+                  '${list.length} ${list.length == 1 ? 'Item' : 'Items'} • Qty: $filteredQty',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white70 : Colors.black87,
+                  ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        e.key,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            'Qty Sold: ${e.value.qty}',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: isDark ? Colors.white70 : Colors.black54,
-                            ),
-                          ),
-                          Text(
-                            '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              color: _primaryGreen,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                Text(
+                  '${_fmtMoney(filteredTotal)} (${_fmtMoney(filteredExclGst)})',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.bold,
+                    color: _primaryGreen,
                   ),
                 ),
               ],
             ),
           ),
-        );
-      },
+        Expanded(
+          child: list.isEmpty
+              ? const Center(child: Text('No items sold.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(14),
+                  itemCount: list.length,
+                  itemBuilder: (context, i) {
+                    final e = list[i];
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      color: isDark ? const Color(0xFF0F243E) : Colors.white,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CircleAvatar(
+                              backgroundColor:
+                                  _primaryBlue.withValues(alpha: 0.12),
+                              child: const Icon(Icons.inventory_2_rounded,
+                                  color: _primaryBlue),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    e.key,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 12,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        'Qty Sold: ${e.value.qty}',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: isDark
+                                              ? Colors.white70
+                                              : Colors.black54,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                          color: _primaryGreen,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }

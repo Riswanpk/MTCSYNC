@@ -158,7 +158,29 @@ class _ExpoCustomersPageState extends State<ExpoCustomersPage> {
             '');
     bool isStateDropdownOpen = false;
     bool isDistrictDropdownOpen = false;
+    bool isBranchDropdownOpen = false;
+    bool isSalesmanDropdownOpen = false;
     bool isSaving = false;
+
+    final firstOrder = group.orders.isNotEmpty ? group.orders.first : null;
+    String selectedBranch =
+        (firstOrder?.preferredBranch ?? '').trim() == 'N/A'
+            ? ''
+            : (firstOrder?.preferredBranch ?? '').trim();
+    String selectedSalesman =
+        (firstOrder?.preferredSalesman ?? '').trim() == 'N/A'
+            ? ''
+            : (firstOrder?.preferredSalesman ?? '').trim();
+
+    final usersByBranch = await _expoService.getUsersByBranch();
+    final branchesList = usersByBranch.keys.toList()..sort();
+    List<String> salesmenForBranch = selectedBranch.isNotEmpty
+        ? (usersByBranch[selectedBranch] ?? const [])
+            .map((u) => (u['username'] ?? '').toString().trim())
+            .where((u) => u.isNotEmpty)
+            .toList()
+        : <String>[];
+    if (!mounted) return;
 
     final saved = await showModalBottomSheet<bool>(
       context: context,
@@ -326,6 +348,56 @@ class _ExpoCustomersPageState extends State<ExpoCustomersPage> {
                             isDistrictDropdownOpen = false;
                           }),
                         ),
+                        const SizedBox(height: 12),
+                        _buildAnimatedDropdown(
+                          label: 'Preferred Branch',
+                          value: selectedBranch,
+                          icon: Icons.store_rounded,
+                          items: branchesList,
+                          isOpen: isBranchDropdownOpen,
+                          onToggle: () => setSheetState(() {
+                            isBranchDropdownOpen = !isBranchDropdownOpen;
+                            if (isBranchDropdownOpen) {
+                              isStateDropdownOpen = false;
+                              isDistrictDropdownOpen = false;
+                              isSalesmanDropdownOpen = false;
+                            }
+                          }),
+                          onSelected: (val) => setSheetState(() {
+                            selectedBranch = val;
+                            isBranchDropdownOpen = false;
+                            salesmenForBranch = (usersByBranch[val] ?? const [])
+                                .map((u) =>
+                                    (u['username'] ?? '').toString().trim())
+                                .where((u) => u.isNotEmpty)
+                                .toList();
+                            if (!salesmenForBranch.contains(selectedSalesman)) {
+                              selectedSalesman = '';
+                            }
+                          }),
+                        ),
+                        const SizedBox(height: 12),
+                        _buildAnimatedDropdown(
+                          label: 'Preferred Salesman',
+                          value: selectedSalesman,
+                          enabled: selectedBranch.isNotEmpty,
+                          emptyHint: 'Select Branch first',
+                          icon: Icons.person_pin_rounded,
+                          items: salesmenForBranch,
+                          isOpen: isSalesmanDropdownOpen,
+                          onToggle: () => setSheetState(() {
+                            isSalesmanDropdownOpen = !isSalesmanDropdownOpen;
+                            if (isSalesmanDropdownOpen) {
+                              isStateDropdownOpen = false;
+                              isDistrictDropdownOpen = false;
+                              isBranchDropdownOpen = false;
+                            }
+                          }),
+                          onSelected: (val) => setSheetState(() {
+                            selectedSalesman = val;
+                            isSalesmanDropdownOpen = false;
+                          }),
+                        ),
                         const SizedBox(height: 20),
                         SizedBox(
                           width: double.infinity,
@@ -348,6 +420,10 @@ class _ExpoCustomersPageState extends State<ExpoCustomersPage> {
                                         place: placeCtrl.text,
                                         district: selectedDistrict,
                                         state: selectedState,
+                                        preferredBranch: selectedBranch,
+                                        preferredSalesman: selectedSalesman,
+                                        exhibitionId: _selectedExhibitionId,
+                                        oldPhone: group.phone,
                                       );
                                       if (ctx.mounted) {
                                         Navigator.of(ctx).pop(true);

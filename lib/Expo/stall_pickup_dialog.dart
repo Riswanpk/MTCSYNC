@@ -284,12 +284,23 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
 
     if (balance > 0) {
       if (ExpoOrder.modeIsSplit(_selectedMode)) {
-        pickupCash = _round2(double.tryParse(_cashController.text.trim()) ?? 0.0);
-        pickupOnline =
-            _round2(double.tryParse(_onlineController.text.trim()) ?? 0.0);
+        final cashText = _cashController.text.trim();
+        final onlineText = _onlineController.text.trim();
+        pickupCash = _round2(double.tryParse(cashText) ?? 0.0);
+        pickupOnline = _round2(double.tryParse(onlineText) ?? 0.0);
+        final label = ExpoOrder.onlineLabelForMode(_selectedMode);
+        if (cashText.isEmpty ||
+            onlineText.isEmpty ||
+            pickupCash <= 0 ||
+            pickupOnline <= 0) {
+          setState(() {
+            _errorText =
+                'Please enter both Cash and $label amounts (greater than ₹0)';
+          });
+          return;
+        }
         payable = _round2(pickupCash + pickupOnline);
         if (payable <= 0 || payable > balance + 0.05) {
-          final label = ExpoOrder.onlineLabelForMode(_selectedMode);
           setState(() {
             _errorText =
                 'Cash + $label must be between ₹0.01 and ₹${balance.toStringAsFixed(2)}';
@@ -298,6 +309,12 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
         }
       } else {
         final recText = _receivedController.text.trim();
+        if (_selectedMode != 'Cash' && recText.isEmpty) {
+          setState(() {
+            _errorText = 'Please enter the $_selectedMode received amount';
+          });
+          return;
+        }
         final recVal = recText.isEmpty
             ? balance
             : _round2(double.tryParse(recText) ?? 0.0);

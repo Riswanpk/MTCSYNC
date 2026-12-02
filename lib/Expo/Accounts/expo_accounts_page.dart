@@ -498,9 +498,7 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
                       o.status != 'Completed')
                   .toList();
               final stallOrders = filteredOrders
-                  .where((o) =>
-                      o.orderType == 'Stall Delivery' &&
-                      o.status != 'Completed')
+                  .where((o) => o.orderType == 'Stall Delivery')
                   .toList()
                 ..sort((a, b) {
                   final aPending = a.stallPickupStatus != 'Picked Up' ? 0 : 1;
@@ -513,7 +511,9 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
                       o.status != 'Completed')
                   .toList();
               final completedOrders = filteredOrders
-                  .where((o) => o.status == 'Completed')
+                  .where((o) =>
+                      o.status == 'Completed' &&
+                      o.orderType != 'Stall Delivery')
                   .toList();
 
               return Column(
@@ -563,7 +563,7 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               const Text('Stall'),
-                              if (stallOrders.isNotEmpty) ...[
+                              if (stallOrders.any((o) => o.status != 'Completed')) ...[
                                 const SizedBox(width: 6),
                                 Container(
                                   padding: const EdgeInsets.all(5),
@@ -572,7 +572,7 @@ class _ExpoAccountsPageState extends State<ExpoAccountsPage>
                                     shape: BoxShape.circle,
                                   ),
                                   child: Text(
-                                    '${stallOrders.length}',
+                                    '${stallOrders.where((o) => o.status != 'Completed').length}',
                                     style: const TextStyle(
                                       color: Colors.redAccent,
                                       fontSize: 11,
@@ -1239,6 +1239,10 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
           valueListenable: widget.selectionNotifier,
           builder: (context, _, __) {
             final bool isSelected = widget.selectedCashOrderIds.contains(order.id);
+            final bool isPickedUpAndVerified =
+                order.orderType == 'Stall Delivery' &&
+                order.stallPickupStatus == 'Picked Up' &&
+                order.status == 'Completed';
             return Card(
           key: ValueKey(order.id),
           margin: const EdgeInsets.only(bottom: 12),
@@ -1250,9 +1254,11 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
                   ? primaryGreen
                   : (isClaimedByOther
                       ? Colors.amber.shade700
-                      : (widget.isDark
-                          ? Colors.white12
-                          : Colors.black.withValues(alpha: 0.08))),
+                      : (isPickedUpAndVerified
+                          ? primaryGreen.withValues(alpha: 0.45)
+                          : (widget.isDark
+                              ? Colors.white12
+                              : Colors.black.withValues(alpha: 0.08)))),
               width: isSelected ? 2 : (isClaimedByOther ? 1.5 : 1),
             ),
           ),
@@ -1261,7 +1267,11 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
               ? (widget.isDark
                   ? const Color(0xFF132D4A)
                   : const Color(0xFFEBF5FF))
-              : (widget.isDark ? const Color(0xFF0F243E) : Colors.white),
+              : (isPickedUpAndVerified
+                  ? (widget.isDark
+                      ? const Color(0xFF0E2C24)
+                      : const Color(0xFFF0FDF4))
+                  : (widget.isDark ? const Color(0xFF0F243E) : Colors.white)),
           child: InkWell(
             onTap: canSelectCash
                 ? () => widget.onToggleSelect(order)
@@ -1269,7 +1279,10 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
                     final currentUserName =
                         UserCacheService.instance.username ?? 'Accounts User';
                     final uid = FirebaseAuth.instance.currentUser?.uid;
-                    if (widget.isPendingTab && uid != null && uid.isNotEmpty) {
+                    if (widget.isPendingTab &&
+                        order.status != 'Completed' &&
+                        uid != null &&
+                        uid.isNotEmpty) {
                       final claimRes = await ExpoService.instance
                           .claimOrderForVerification(
                         orderId: order.id,
@@ -1450,25 +1463,45 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
                           ],
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: typeColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: typeColor),
-                        ),
-                        child: Text(
-                          order.orderType == 'Stall Delivery' &&
-                                  order.stallPickupStatus == 'Picked Up'
-                              ? 'Stall Delivery → Picked Up'
-                              : order.orderType,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: typeColor,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: typeColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: typeColor),
+                            ),
+                            child: Text(
+                              order.orderType == 'Stall Delivery' &&
+                                      order.stallPickupStatus == 'Picked Up'
+                                  ? 'Stall Delivery → Picked Up'
+                                  : order.orderType,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: typeColor,
+                              ),
+                            ),
                           ),
-                        ),
+                          if (order.orderType == 'Stall Delivery' &&
+                              order.stallPickupStatus != 'Picked Up' &&
+                              order.status == 'Completed') ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Initial Verification Done',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: widget.isDark
+                                    ? const Color(0xFFFFD54F)
+                                    : const Color(0xFFB78103),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ],
                   ),
@@ -1849,7 +1882,8 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            !widget.isPendingTab
+                            (!widget.isPendingTab ||
+                                    order.status == 'Completed')
                                 ? 'Tap to view'
                                 : (order.isSplitPayment &&
                                         order.cashVerified &&

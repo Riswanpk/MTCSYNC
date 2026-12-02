@@ -1373,7 +1373,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
           progress: share,
           barColor: isEven ? primaryBlue : primaryGreen,
           isDark: isDark,
-          onTap: (advanceOnly && item.title != 'SPOT DELIVERY')
+          onTap: advanceOnly
               ? () => _showBranchAdvancePaymentBreakdown(
                     context,
                     branchName: item.title,
@@ -1524,7 +1524,11 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
     required DateTime? selectedDay,
     required bool isDark,
   }) {
+    final bool isSpotDeliveryRow = branchName == 'SPOT DELIVERY';
     final branchOrders = orders.where((o) {
+      if (isSpotDeliveryRow) {
+        return _isTreatedAsSpotDelivery(o);
+      }
       if (_isTreatedAsSpotDelivery(o)) return false;
       final rawPref = o.preferredBranch.trim();
       final branch = (rawPref.isNotEmpty && rawPref.toUpperCase() != 'N/A')
@@ -1584,7 +1588,9 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Advance Breakdown (Excl. Spot & Picked-up Stall)',
+                              isSpotDeliveryRow
+                                  ? 'Spot & Picked-up Stall Payment Breakdown'
+                                  : 'Advance Breakdown (Excl. Spot & Picked-up Stall)',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 color: isDark

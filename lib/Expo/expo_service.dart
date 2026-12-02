@@ -1522,7 +1522,8 @@ class ExpoService {
     }
   }
 
-  /// Updates customer details across one or more expo orders.
+  /// Updates customer details across one or more expo orders and syncs
+  /// the corresponding `expo.customers` record.
   Future<void> updateCustomerDetailsForOrders(
     List<String> orderIds, {
     required String phone,
@@ -1531,16 +1532,54 @@ class ExpoService {
     required String place,
     required String district,
     required String state,
+    String? preferredBranch,
+    String? preferredSalesman,
+    String? exhibitionId,
+    String? oldPhone,
   }) async {
     if (orderIds.isEmpty) return;
-    await _table(_ordersTable).update({
-      'phone': phone.trim(),
+    final cleanPhone = phone.trim();
+    final orderPayload = <String, dynamic>{
+      'phone': cleanPhone,
       'shop_name': shopName.trim(),
       'customer_name': customerName.trim(),
       'place': place.trim(),
       'district': district.trim(),
       'state': state.trim(),
-    }).inFilter('id', orderIds);
+      if (preferredBranch != null && preferredBranch.trim().isNotEmpty)
+        'preferred_branch': preferredBranch.trim(),
+      if (preferredSalesman != null && preferredSalesman.trim().isNotEmpty)
+        'preferred_salesman': preferredSalesman.trim(),
+    };
+    await _table(_ordersTable).update(orderPayload).inFilter('id', orderIds);
+
+    if (exhibitionId != null && exhibitionId.isNotEmpty) {
+      try {
+        final matchPhone =
+            (oldPhone != null && oldPhone.trim().isNotEmpty)
+                ? oldPhone.trim()
+                : cleanPhone;
+        final customerPayload = <String, dynamic>{
+          'phone': cleanPhone,
+          'shop_name': shopName.trim(),
+          'customer_name': customerName.trim(),
+          'place': place.trim(),
+          'district': district.trim(),
+          'state': state.trim(),
+          if (preferredBranch != null && preferredBranch.trim().isNotEmpty)
+            'preferred_branch': preferredBranch.trim(),
+          if (preferredSalesman != null && preferredSalesman.trim().isNotEmpty)
+            'preferred_salesman': preferredSalesman.trim(),
+          'last_updated': _ts(DateTime.now()),
+        };
+        await _table(_customersTable)
+            .update(customerPayload)
+            .eq('exhibition_id', exhibitionId)
+            .eq('phone', matchPhone);
+      } catch (e) {
+        debugPrint('Error syncing expo.customers on edit: $e');
+      }
+    }
   }
 
   /// Fetches a single order by ID, or null if not found.

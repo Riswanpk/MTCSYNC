@@ -974,8 +974,17 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
           }
         }
         if (ExpoOrder.modeIsSplit(_selectedPaymentMode)) {
-          final totalSplit = _round2(_cashSplitAmount + _onlineSplitAmount);
           final label = ExpoOrder.onlineLabelForMode(_selectedPaymentMode);
+          if (_cashSplitController.text.trim().isEmpty ||
+              _onlineSplitController.text.trim().isEmpty ||
+              _cashSplitAmount <= 0 ||
+              _onlineSplitAmount <= 0) {
+            _showSnack(
+              'Please enter both Cash and $label amounts (greater than ₹0)',
+            );
+            return false;
+          }
+          final totalSplit = _round2(_cashSplitAmount + _onlineSplitAmount);
           if (_selectedOrderType == 'Spot Delivery') {
             if ((totalSplit - _netTotal).abs() > 0.05) {
               _showSnack(
@@ -988,18 +997,18 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
               'Total Advance (Cash + $label) cannot exceed Net Total',
             );
             return false;
-          } else if ((!_isCustomerPrefilled ||
-                  (_existingCustomerTotalAdvance ?? 0.0) <= 0) &&
-              totalSplit <= 0) {
-            _showSnack(
-              'Customers without a prior Booking advance must pay an advance before submitting',
-            );
-            return false;
           }
         } else if (_selectedOrderType != 'Spot Delivery') {
-          final advanceEntered =
-              double.tryParse(_advanceController.text.trim()) ?? 0.0;
-          if ((!_isCustomerPrefilled ||
+          final advText = _advanceController.text.trim();
+          final advanceEntered = double.tryParse(advText) ?? 0.0;
+          if (_selectedPaymentMode != 'Cash') {
+            if (advText.isEmpty || advanceEntered <= 0) {
+              _showSnack(
+                'Please enter the $_selectedPaymentMode amount (or select Cash to proceed with ₹0)',
+              );
+              return false;
+            }
+          } else if ((!_isCustomerPrefilled ||
                   (_existingCustomerTotalAdvance ?? 0.0) <= 0) &&
               advanceEntered <= 0) {
             _showSnack(
@@ -1428,8 +1437,10 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
         savedOnlineAmount = _round2(paidNow);
       }
 
+      final existing = widget.existingOrder;
       final newOrder = ExpoOrder(
-        id: '',
+        id: existing?.id ?? '',
+        billNumber: existing?.billNumber,
         exhibitionId: widget.exhibition.id,
         exhibitionName: widget.exhibition.name,
         orderType: _selectedOrderType,
@@ -1452,23 +1463,47 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
         totalQty: _totalQty,
         advanceAmount: paidNow,
         balanceAmount: isSpot ? 0.0 : _balanceAmount,
-        status: 'Pending Verification',
+        status: existing?.status ?? 'Pending Verification',
         paymentMode: normalizedMode,
         cashAmount: savedCashAmount,
         onlineAmount: savedOnlineAmount,
         paymentProofUrl: paymentProofUrl,
         paymentProofUrls: allPaymentProofUrls,
+        pickupPaymentMode: existing?.pickupPaymentMode,
+        pickupAmount: existing?.pickupAmount ?? 0.0,
+        pickupCashAmount: existing?.pickupCashAmount ?? 0.0,
+        pickupOnlineAmount: existing?.pickupOnlineAmount ?? 0.0,
+        pickupPaymentProofUrl: existing?.pickupPaymentProofUrl,
+        pickupPaymentProofUrls: existing?.pickupPaymentProofUrls ?? const [],
+        deliveryPhotoUrl: existing?.deliveryPhotoUrl,
+        pickedUpAt: existing?.pickedUpAt,
         notes: _notesController.text.trim(),
         deliveryDate: _selectedOrderType == 'Booking' ? _deliveryDate : null,
         stallPickupDate:
             _selectedOrderType == 'Stall Delivery' ? _stallPickupDate : null,
-        isConvertedToBooking: false,
-        stallPickupStatus:
-            _selectedOrderType == 'Stall Delivery' ? 'Pending Pickup' : null,
-        createdUserId: currentUid,
-        createdUserName: currentName,
-        createdUserBranch: currentBranch,
-        createdAt: widget.existingOrder?.createdAt ?? DateTime.now(),
+        isConvertedToBooking: existing?.isConvertedToBooking ?? false,
+        stallPickupStatus: _selectedOrderType == 'Stall Delivery'
+            ? (existing?.stallPickupStatus ?? 'Pending Pickup')
+            : null,
+        verifiedById: existing?.verifiedById,
+        verifiedByName: existing?.verifiedByName,
+        cashVerified: existing?.cashVerified ?? false,
+        cashVerifiedById: existing?.cashVerifiedById,
+        cashVerifiedByName: existing?.cashVerifiedByName,
+        cashVerifiedAt: existing?.cashVerifiedAt,
+        onlineVerified: existing?.onlineVerified ?? false,
+        onlineVerifiedById: existing?.onlineVerifiedById,
+        onlineVerifiedByName: existing?.onlineVerifiedByName,
+        onlineVerifiedAt: existing?.onlineVerifiedAt,
+        branchDeliveryStatus: existing?.branchDeliveryStatus ?? 'Pending',
+        branchDeliveredAt: existing?.branchDeliveredAt,
+        createdUserId: existing?.createdUserId ?? currentUid,
+        createdUserName: existing?.createdUserName ?? currentName,
+        createdUserBranch: existing?.createdUserBranch ?? currentBranch,
+        createdAt: existing?.createdAt ?? DateTime.now(),
+        completedAt: existing?.completedAt,
+        entryDone: existing?.entryDone ?? false,
+        couponTaken: existing?.couponTaken ?? false,
       );
 
       if (widget.existingOrder != null) {
