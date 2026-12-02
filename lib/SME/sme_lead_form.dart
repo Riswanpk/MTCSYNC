@@ -5,9 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
+import '../utils/contacts_cache_helper.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:convert';
 import 'package:getwidget/getwidget.dart';
 import '../Leads/leads_helpers.dart';
 import '../Leads/contact_picker_modal.dart';
@@ -141,10 +140,7 @@ class _SmeLeadFormState extends State<SmeLeadForm> {
         latestContacts = await FlutterContacts.getContacts(
             withProperties: false, withThumbnail: false);
       }
-      final encoded =
-          jsonEncode(latestContacts.map((c) => c.toJson()).toList());
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('contacts_cache', encoded);
+      await saveCachedContacts(latestContacts);
       if (mounted) setState(() => _deviceContacts = latestContacts);
     } catch (e) {
       debugPrint('Failed to load device contacts: $e');

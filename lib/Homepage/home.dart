@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:in_app_update/in_app_update.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
+import '../utils/contacts_cache_helper.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'dart:convert';
 import 'package:permission_handler/permission_handler.dart';
@@ -521,11 +521,9 @@ class _HomePageState extends State<HomePage>
     var status = await Permission.contacts.status;
     if (!status.isGranted) return;
 
-    final prefs = await SharedPreferences.getInstance();
-    final cached = prefs.getString('contacts_cache');
-    if (cached != null) {
-      final List<dynamic> decoded = await compute(decodeContactsJson, cached);
-      _cachedContacts = decoded.map((c) => Contact.fromJson(c)).toList();
+    final cachedContacts = await loadCachedContacts();
+    if (cachedContacts.isNotEmpty) {
+      _cachedContacts = cachedContacts;
       if (mounted) setState(() => _contactsLoaded = true);
     }
 
@@ -538,10 +536,7 @@ class _HomePageState extends State<HomePage>
         contacts = await FlutterContacts.getContacts(
             withProperties: false, withThumbnail: false);
       }
-      final encoded = await compute(
-          (List<Map<String, dynamic>> list) => jsonEncode(list),
-          contacts.map((c) => c.toJson()).toList());
-      await prefs.setString('contacts_cache', encoded);
+      await saveCachedContacts(contacts);
 
       if (mounted) {
         setState(() {

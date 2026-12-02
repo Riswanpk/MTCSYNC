@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:convert';
+import '../utils/contacts_cache_helper.dart';
 import 'leads_helpers.dart';
 
 class ContactPickerModal extends StatefulWidget {
@@ -99,11 +97,8 @@ class _ContactPickerModalState extends State<ContactPickerModal> {
       final latest = await FlutterContacts.getContacts(
           withProperties: true, withPhoto: false);
       if (!mounted) return;
-      // update shared prefs cache
-      final prefs = await SharedPreferences.getInstance();
-      final rawList = latest.map((c) => c.toJson()).toList();
-      final encoded = await compute(jsonEncode, rawList);
-      await prefs.setString('contacts_cache', encoded);
+      // update local file cache
+      await saveCachedContacts(latest);
 
       if (mounted) { setState(() {
         _contacts = latest;

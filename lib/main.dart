@@ -101,12 +101,12 @@ void main() async {
     debugPrint('Firestore settings error: $e');
   }
 
-  // CRITICAL: Initialize AwesomeNotifications BEFORE runApp() (bounded so it can never block startup)
-  try {
-    await _initializeNotifications().timeout(const Duration(seconds: 6));
-  } catch (e) {
-    debugPrint('Notification init error/timeout: $e');
-  }
+  // Defer notification channel initialization until after first frame so it never blocks startup
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    _initializeNotifications().timeout(const Duration(seconds: 6)).catchError((e) {
+      debugPrint('Notification init error/timeout: $e');
+    });
+  });
 
 
   // Run the app

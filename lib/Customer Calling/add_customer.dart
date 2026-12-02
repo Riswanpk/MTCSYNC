@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:convert';
+import '../utils/contacts_cache_helper.dart';
 import '../Navigation/user_cache_service.dart';
 
 class AddCustomerPage extends StatefulWidget {
@@ -189,13 +187,7 @@ class _AddCustomerPageState extends State<AddCustomerPage> {
   void _showContactPicker(TextEditingController controller,
       {TextEditingController? nameController}) async {
     // Load cached contacts fast for immediate display
-    List<Contact> cachedContacts = [];
-    final prefs = await SharedPreferences.getInstance();
-    final cached = prefs.getString('contacts_cache');
-    if (cached != null) {
-      final List<dynamic> decoded = jsonDecode(cached);
-      cachedContacts = decoded.map((c) => Contact.fromJson(c)).toList();
-    }
+    final cachedContacts = await loadCachedContacts();
     if (!mounted) return;
     // Show modal immediately with cached (or empty) contacts
     showModalBottomSheet(
@@ -439,11 +431,8 @@ class _ContactPickerModalState extends State<_ContactPickerModal> {
       final latest = await FlutterContacts.getContacts(
           withProperties: true, withPhoto: false);
       if (!mounted) return;
-      // update shared prefs cache
-      final prefs = await SharedPreferences.getInstance();
-      final rawList = latest.map((c) => c.toJson()).toList();
-      final encoded = await compute(jsonEncode, rawList);
-      await prefs.setString('contacts_cache', encoded);
+      // update local file cache
+      await saveCachedContacts(latest);
 
       if (mounted) { setState(() {
         _contacts = latest;
