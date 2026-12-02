@@ -133,13 +133,21 @@ class _SmeLeadFormState extends State<SmeLeadForm> {
         setState(() => _deviceContacts = cached);
       }
 
-      final latestContacts = await FlutterContacts.getContacts(
-          withProperties: true, withThumbnail: false);
+      List<Contact> latestContacts;
+      try {
+        latestContacts = await FlutterContacts.getContacts(
+            withProperties: true, withThumbnail: false);
+      } catch (_) {
+        latestContacts = await FlutterContacts.getContacts(
+            withProperties: false, withThumbnail: false);
+      }
       final encoded =
           jsonEncode(latestContacts.map((c) => c.toJson()).toList());
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('contacts_cache', encoded);
       if (mounted) setState(() => _deviceContacts = latestContacts);
+    } catch (e) {
+      debugPrint('Failed to load device contacts: $e');
     } finally {
       if (mounted) setState(() => _deviceContactsLoading = false);
     }

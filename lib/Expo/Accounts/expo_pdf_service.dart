@@ -410,121 +410,162 @@ class ExpoPdfService {
     ExpoOrder order, {
     Exhibition? exhibition,
   }) async {
+    List<String> installed = const [];
+    try {
+      installed = (await _waChannel
+              .invokeListMethod<String>('getInstalledWhatsApps')) ??
+          const [];
+    } catch (_) {}
+
+    if (!context.mounted) return;
+
     final controller = TextEditingController(
       text: order.phone.replaceAll(RegExp(r'\D'), ''),
     );
     final formKey = GlobalKey<FormState>();
-    final phone = await showDialog<String>(
+    String? selectedPackage = installed.length == 1
+        ? installed.first
+        : (installed.contains('com.whatsapp') ? 'com.whatsapp' : null);
+
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Share PDF on WhatsApp'),
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            controller: controller,
-            autofocus: true,
-            keyboardType: TextInputType.phone,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(12),
-            ],
-            decoration: const InputDecoration(
-              labelText: 'WhatsApp Number',
-              prefixText: '+91 ',
-              prefixIcon: Icon(Icons.phone_rounded, color: Color(0xFF2E7D32)),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('Share PDF on WhatsApp'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFormField(
+                  controller: controller,
+                  autofocus: true,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(12),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'WhatsApp Number',
+                    prefixText: '+91 ',
+                    prefixIcon:
+                        Icon(Icons.phone_rounded, color: Color(0xFF2E7D32)),
+                  ),
+                  validator: (v) {
+                    final d = (v ?? '').trim();
+                    if (d.length < 10) return 'Enter a valid 10 digit number';
+                    return null;
+                  },
+                ),
+                if (installed.length > 1) ...[
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Send using:',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      if (installed.contains('com.whatsapp'))
+                        Expanded(
+                          child: _waAccountOption(
+                            label: 'Whatsapp',
+                            selected: selectedPackage == 'com.whatsapp',
+                            color: const Color(0xFF2E7D32),
+                            icon: ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: Image.asset(
+                                'assets/images/whatsapp_logo.png',
+                                width: 18,
+                                height: 18,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            onTap: () => setDlgState(
+                                () => selectedPackage = 'com.whatsapp'),
+                          ),
+                        ),
+                      if (installed.contains('com.whatsapp') &&
+                          installed.contains('com.whatsapp.w4b'))
+                        const SizedBox(width: 8),
+                      if (installed.contains('com.whatsapp.w4b'))
+                        Expanded(
+                          child: _waAccountOption(
+                            label: 'Business',
+                            selected: selectedPackage == 'com.whatsapp.w4b',
+                            color: const Color(0xFF005BAC),
+                            icon: ClipOval(
+                              child: Image.asset(
+                                'assets/images/whatsapp_business_logo.jpg',
+                                width: 18,
+                                height: 18,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            onTap: () => setDlgState(
+                                () => selectedPackage = 'com.whatsapp.w4b'),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Text(
+                  'Unsaved number? Tap "Open Chat" once, then return and tap "Send PDF".',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Colors.grey.shade600,
+                    height: 1.3,
+                  ),
+                ),
+              ],
             ),
-            validator: (v) {
-              final d = (v ?? '').trim();
-              if (d.length < 10) return 'Enter a valid 10 digit number';
-              return null;
-            },
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF005BAC),
+                side: const BorderSide(color: Color(0xFF005BAC)),
+              ),
+              onPressed: () async {
+                if (!formKey.currentState!.validate()) return;
+                final raw = controller.text.trim();
+                final full = raw.length == 10 ? '91$raw' : raw;
+                try {
+                  await _waChannel.invokeMethod<bool>('openChat', {
+                    'phone': full,
+                    if (selectedPackage != null) 'package': selectedPackage,
+                  });
+                } catch (_) {}
+              },
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: const Text('Open Chat'),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2E7D32),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.of(ctx).pop(true);
+                }
+              },
+              icon: const Icon(Icons.send_rounded, size: 18),
+              label: const Text('Send PDF'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2E7D32),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.of(ctx).pop(controller.text.trim());
-              }
-            },
-            icon: const Icon(Icons.send_rounded, size: 18),
-            label: const Text('Send'),
-          ),
-        ],
       ),
     );
-    if (phone == null || phone.isEmpty) return;
-
-    String? selectedPackage;
-    try {
-      final installed = await _waChannel
-          .invokeListMethod<String>('getInstalledWhatsApps');
-      if (installed != null && installed.length > 1 && context.mounted) {
-        selectedPackage = await showDialog<String>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Choose WhatsApp'),
-            content: const Text(
-              'Select which WhatsApp account to send the PDF from:',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              if (installed.contains('com.whatsapp'))
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2E7D32),
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () => Navigator.of(ctx).pop('com.whatsapp'),
-                  icon: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: Image.asset(
-                      'assets/images/whatsapp_logo.png',
-                      width: 20,
-                      height: 20,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  label: const Text('Whatsapp'),
-                ),
-              if (installed.contains('com.whatsapp.w4b'))
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF005BAC),
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () => Navigator.of(ctx).pop('com.whatsapp.w4b'),
-                  icon: ClipOval(
-                    child: Image.asset(
-                      'assets/images/whatsapp_business_logo.jpg',
-                      width: 20,
-                      height: 20,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  label: const Text('Business'),
-                ),
-            ],
-          ),
-        );
-        if (selectedPackage == null) return;
-      } else if (installed != null && installed.length == 1) {
-        selectedPackage = installed.first;
-      }
-    } catch (_) {
-      // Fallback to default package order in native handler
-    }
+    if (confirmed != true) return;
+    final phone = controller.text.trim();
+    if (phone.isEmpty) return;
 
     if (!context.mounted) return;
     final full = phone.length == 10 ? '91$phone' : phone;
@@ -549,6 +590,49 @@ class ExpoPdfService {
         ),
       );
     }
+  }
+
+  Widget _waAccountOption({
+    required String label,
+    required bool selected,
+    required Color color,
+    required Widget icon,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.14) : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? color : Colors.grey.withValues(alpha: 0.35),
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            icon,
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                  color: selected ? color : null,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// The PDF layout engine cannot wrap a single very long word and asserts when

@@ -23,6 +23,7 @@ class ExpoOrderDraft {
   final String onlineSplitText;
   final String paymentMode;
   final String? paymentProofPath;
+  final List<String> paymentProofPaths;
   final String notes;
   final int currentStep;
   final List<Map<String, dynamic>> items;
@@ -48,6 +49,7 @@ class ExpoOrderDraft {
     this.onlineSplitText = '',
     this.paymentMode = 'Cash',
     this.paymentProofPath,
+    this.paymentProofPaths = const [],
     this.notes = '',
     this.currentStep = 0,
     required this.items,
@@ -75,6 +77,7 @@ class ExpoOrderDraft {
       'onlineSplitText': onlineSplitText,
       'paymentMode': paymentMode,
       'paymentProofPath': paymentProofPath,
+      'paymentProofPaths': paymentProofPaths,
       'notes': notes,
       'currentStep': currentStep,
       'items': items,
@@ -107,6 +110,10 @@ class ExpoOrderDraft {
       onlineSplitText: map['onlineSplitText'] ?? '',
       paymentMode: map['paymentMode'] ?? 'Cash',
       paymentProofPath: map['paymentProofPath'],
+      paymentProofPaths: ((map['paymentProofPaths'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList(),
       notes: map['notes'] ?? '',
       currentStep: (map['currentStep'] as num?)?.toInt() ?? 0,
       items: (map['items'] as List?)

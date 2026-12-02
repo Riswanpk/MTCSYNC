@@ -68,6 +68,7 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
   List<ExpoOrder> _orders = [];
   Map<String, int> _couponsTakenByKey = {};
   Map<String, List<Map<String, dynamic>>> _couponSerialsByKey = {};
+  Map<String, List<Map<String, dynamic>>> _couponAddedByKey = {};
 
   static const List<String> _filters = [
     'Eligible',
@@ -109,6 +110,7 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
         _orders = orders;
         _couponsTakenByKey = reconciled.couponsTaken;
         _couponSerialsByKey = reconciled.couponSerials;
+        _couponAddedByKey = reconciled.addedBy;
         _isLoading = false;
       });
     } catch (e) {
@@ -276,6 +278,10 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
         _couponsTakenByKey[group.customerKey] = res['couponsTaken'] as int;
         _couponSerialsByKey[group.customerKey] =
             List<Map<String, dynamic>>.from(res['couponSerials'] as List);
+        if (res['addedBy'] is List) {
+          _couponAddedByKey[group.customerKey] =
+              List<Map<String, dynamic>>.from(res['addedBy'] as List);
+        }
       });
     }
   }
@@ -932,6 +938,26 @@ class _ExpoCouponsPageState extends State<ExpoCouponsPage> {
                 );
               }).toList(),
             ),
+
+            if ((_couponAddedByKey[group.customerKey] ?? []).isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Builder(builder: (_) {
+                final names = (_couponAddedByKey[group.customerKey] ?? [])
+                    .map((e) => (e['username'] ?? '').toString().trim())
+                    .where((u) => u.isNotEmpty)
+                    .toSet()
+                    .toList();
+                if (names.isEmpty) return const SizedBox.shrink();
+                return Text(
+                  'Added by: ${names.join(', ')}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.grey[400] : Colors.grey[700],
+                  ),
+                );
+              }),
+            ],
 
             if (isEligible) ...[
               const SizedBox(height: 10),

@@ -1610,10 +1610,8 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
                             ),
                           ),
                         ),
-                      if ((order.paymentProofUrl != null &&
-                              order.paymentProofUrl!.isNotEmpty) ||
-                          (order.pickupPaymentProofUrl != null &&
-                              order.pickupPaymentProofUrl!.isNotEmpty))
+                      if (order.effectivePaymentProofUrls.isNotEmpty ||
+                          order.effectivePickupPaymentProofUrls.isNotEmpty)
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 6, vertical: 2),
@@ -1621,15 +1619,24 @@ class _ExpoOrdersTabKeepAliveState extends State<_ExpoOrdersTabKeepAlive>
                             color: primaryBlue.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(4),
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.receipt_rounded,
+                              const Icon(Icons.receipt_rounded,
                                   size: 12, color: primaryBlue),
-                              SizedBox(width: 3),
+                              const SizedBox(width: 3),
                               Text(
-                                'Receipt attached',
-                                style: TextStyle(
+                                () {
+                                  final total =
+                                      order.effectivePaymentProofUrls.length +
+                                          order
+                                              .effectivePickupPaymentProofUrls
+                                              .length;
+                                  return total > 1
+                                      ? '$total Receipts attached'
+                                      : 'Receipt attached';
+                                }(),
+                                style: const TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w600,
                                   color: primaryBlue,

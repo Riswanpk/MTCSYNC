@@ -31,12 +31,43 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     result.success(installed)
                 }
+                "openChat" -> {
+                    try {
+                        val phone = call.argument<String>("phone") ?: ""
+                        val preferredPackage = call.argument<String>("package")
+                        val packages = if (!preferredPackage.isNullOrBlank()) {
+                            listOf(preferredPackage)
+                        } else {
+                            listOf("com.whatsapp", "com.whatsapp.w4b")
+                        }
+                        var launched = false
+                        for (pkg in packages) {
+                            val installed = try {
+                                packageManager.getPackageInfo(pkg, 0); true
+                            } catch (e: Exception) { false }
+                            if (!installed) continue
+                            val intent = android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("whatsapp://send?phone=$phone")
+                            ).apply {
+                                setPackage(pkg)
+                            }
+                            startActivity(intent)
+                            launched = true
+                            break
+                        }
+                        result.success(launched)
+                    } catch (e: Exception) {
+                        result.error("WA_ERROR", e.message, null)
+                    }
+                }
                 "shareFile" -> {
                     try {
                         val phone = call.argument<String>("phone") ?: ""
                         val path = call.argument<String>("path") ?: ""
                         val text = call.argument<String>("text") ?: ""
                         val preferredPackage = call.argument<String>("package")
+                        val openChatFirst = call.argument<Boolean>("openChatFirst") ?: false
                         val file = java.io.File(path)
                         val uri = androidx.core.content.FileProvider.getUriForFile(
                             this, "$packageName.wa_share_provider", file
@@ -60,7 +91,17 @@ class MainActivity : FlutterFragmentActivity() {
                                 setPackage(pkg)
                                 addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
-                            startActivity(intent)
+                            if (openChatFirst && phone.isNotEmpty()) {
+                                // Launch chat + share as one ordered stack (share ends up on top)
+                                // so we never depend on starting an activity from the background.
+                                val chatIntent = android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("whatsapp://send?phone=$phone")
+                                ).apply { setPackage(pkg) }
+                                startActivities(arrayOf(chatIntent, intent))
+                            } else {
+                                startActivity(intent)
+                            }
                             launched = true
                             break
                         }

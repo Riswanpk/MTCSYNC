@@ -318,30 +318,56 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
                       ),
                       if (order.notes.isNotEmpty)
                         _detailRow('Notes', order.notes, isDark),
-                      if (order.paymentProofUrl != null &&
-                          order.paymentProofUrl!.isNotEmpty) ...[
+                      if (order.effectivePaymentProofUrls.isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          onPressed: () => _showImagePreview(
-                            order.paymentProofUrl!,
-                            'Payment Receipt',
-                          ),
-                          icon: const Icon(Icons.receipt_long_rounded,
-                              size: 18),
-                          label: const Text('View Payment Receipt'),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (int i = 0;
+                                i < order.effectivePaymentProofUrls.length;
+                                i++)
+                              OutlinedButton.icon(
+                                onPressed: () => _showImagePreview(
+                                  order.effectivePaymentProofUrls[i],
+                                  'Payment Receipt ${i + 1}',
+                                ),
+                                icon: const Icon(Icons.receipt_long_rounded,
+                                    size: 18),
+                                label: Text(
+                                    order.effectivePaymentProofUrls.length > 1
+                                        ? 'Payment Receipt ${i + 1}'
+                                        : 'View Payment Receipt'),
+                              ),
+                          ],
                         ),
                       ],
-                      if (order.pickupPaymentProofUrl != null &&
-                          order.pickupPaymentProofUrl!.isNotEmpty) ...[
+                      if (order.effectivePickupPaymentProofUrls.isNotEmpty) ...[
                         const SizedBox(height: 6),
-                        OutlinedButton.icon(
-                          onPressed: () => _showImagePreview(
-                            order.pickupPaymentProofUrl!,
-                            'Pickup Receipt',
-                          ),
-                          icon: const Icon(Icons.receipt_long_rounded,
-                              size: 18),
-                          label: const Text('View Pickup Receipt'),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (int i = 0;
+                                i <
+                                    order
+                                        .effectivePickupPaymentProofUrls.length;
+                                i++)
+                              OutlinedButton.icon(
+                                onPressed: () => _showImagePreview(
+                                  order.effectivePickupPaymentProofUrls[i],
+                                  'Pickup Receipt ${i + 1}',
+                                ),
+                                icon: const Icon(Icons.receipt_long_rounded,
+                                    size: 18),
+                                label: Text(order
+                                            .effectivePickupPaymentProofUrls
+                                            .length >
+                                        1
+                                    ? 'Pickup Receipt ${i + 1}'
+                                    : 'View Pickup Receipt'),
+                              ),
+                          ],
                         ),
                       ],
                       const SizedBox(height: 14),

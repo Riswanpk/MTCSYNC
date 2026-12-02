@@ -529,18 +529,28 @@ class _HomePageState extends State<HomePage>
       if (mounted) setState(() => _contactsLoaded = true);
     }
 
-    final contacts = await FlutterContacts.getContacts(
-        withProperties: true, withThumbnail: false);
-    final encoded = await compute(
-        (List<Map<String, dynamic>> list) => jsonEncode(list),
-        contacts.map((c) => c.toJson()).toList());
-    await prefs.setString('contacts_cache', encoded);
+    try {
+      List<Contact> contacts;
+      try {
+        contacts = await FlutterContacts.getContacts(
+            withProperties: true, withThumbnail: false);
+      } catch (_) {
+        contacts = await FlutterContacts.getContacts(
+            withProperties: false, withThumbnail: false);
+      }
+      final encoded = await compute(
+          (List<Map<String, dynamic>> list) => jsonEncode(list),
+          contacts.map((c) => c.toJson()).toList());
+      await prefs.setString('contacts_cache', encoded);
 
-    if (mounted) {
-      setState(() {
-        _cachedContacts = contacts;
-        _contactsLoaded = true;
-      });
+      if (mounted) {
+        setState(() {
+          _cachedContacts = contacts;
+          _contactsLoaded = true;
+        });
+      }
+    } catch (e) {
+      debugPrint('Failed to fetch contacts: $e');
     }
   }
 

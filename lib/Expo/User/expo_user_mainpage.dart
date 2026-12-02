@@ -298,46 +298,57 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
                     'Cash: ₹${order.effectiveCashAmount.toStringAsFixed(2)} | ${ExpoOrder.onlineLabelForMode(order.paymentMode)}: ₹${order.effectiveOnlineAmount.toStringAsFixed(2)}',
                     isDark,
                   ),
-                if (order.paymentProofUrl != null &&
-                    order.paymentProofUrl!.isNotEmpty) ...[
+                if (order.effectivePaymentProofUrls.isNotEmpty) ...[
                   const SizedBox(height: 6),
-                  InkWell(
-                    onTap: () {
-                      _showImagePreviewDialog(
-                        context,
-                        order.paymentProofUrl!,
-                        '${order.paymentMode} Proof',
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: primaryBlue.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                            color: primaryBlue.withValues(alpha: 0.3)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.receipt_long_rounded,
-                              color: primaryBlue, size: 20),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'View Payment Receipt',
-                            style: TextStyle(
-                              color: primaryBlue,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (int i = 0;
+                          i < order.effectivePaymentProofUrls.length;
+                          i++)
+                        InkWell(
+                          onTap: () {
+                            _showImagePreviewDialog(
+                              context,
+                              order.effectivePaymentProofUrls[i],
+                              '${order.paymentMode} Proof ${i + 1}',
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: primaryBlue.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                  color: primaryBlue.withValues(alpha: 0.3)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.receipt_long_rounded,
+                                    color: primaryBlue, size: 18),
+                                const SizedBox(width: 6),
+                                Text(
+                                  order.effectivePaymentProofUrls.length > 1
+                                      ? 'Receipt ${i + 1}'
+                                      : 'View Payment Receipt',
+                                  style: const TextStyle(
+                                    color: primaryBlue,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.open_in_new_rounded,
+                                    color: primaryBlue, size: 14),
+                              ],
                             ),
                           ),
-                          const Spacer(),
-                          const Icon(Icons.open_in_new_rounded,
-                              color: primaryBlue, size: 16),
-                        ],
-                      ),
-                    ),
+                        ),
+                    ],
                   ),
                 ],
                 if (order.pickupPaymentMode != null &&
@@ -355,46 +366,58 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
                       isDark,
                     ),
                 ],
-                if (order.pickupPaymentProofUrl != null &&
-                    order.pickupPaymentProofUrl!.isNotEmpty) ...[
+                if (order.effectivePickupPaymentProofUrls.isNotEmpty) ...[
                   const SizedBox(height: 6),
-                  InkWell(
-                    onTap: () {
-                      _showImagePreviewDialog(
-                        context,
-                        order.pickupPaymentProofUrl!,
-                        '${order.pickupPaymentMode ?? 'Pickup'} Receipt',
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: primaryGreen.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                            color: primaryGreen.withValues(alpha: 0.4)),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.receipt_long_rounded,
-                              color: primaryGreen, size: 20),
-                          SizedBox(width: 8),
-                          Text(
-                            'View Pickup Payment Receipt',
-                            style: TextStyle(
-                              color: primaryGreen,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (int i = 0;
+                          i < order.effectivePickupPaymentProofUrls.length;
+                          i++)
+                        InkWell(
+                          onTap: () {
+                            _showImagePreviewDialog(
+                              context,
+                              order.effectivePickupPaymentProofUrls[i],
+                              '${order.pickupPaymentMode ?? 'Pickup'} Receipt ${i + 1}',
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: primaryGreen.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                  color: primaryGreen.withValues(alpha: 0.4)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.receipt_long_rounded,
+                                    color: primaryGreen, size: 18),
+                                const SizedBox(width: 6),
+                                Text(
+                                  order.effectivePickupPaymentProofUrls.length >
+                                          1
+                                      ? 'Pickup Receipt ${i + 1}'
+                                      : 'View Pickup Receipt',
+                                  style: const TextStyle(
+                                    color: primaryGreen,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.open_in_new_rounded,
+                                    color: primaryGreen, size: 14),
+                              ],
                             ),
                           ),
-                          Spacer(),
-                          Icon(Icons.open_in_new_rounded,
-                              color: primaryGreen, size: 16),
-                        ],
-                      ),
-                    ),
+                        ),
+                    ],
                   ),
                 ],
                 const SizedBox(height: 12),

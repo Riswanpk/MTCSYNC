@@ -176,8 +176,8 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
 
   // Payment Selection: Cash, UPI, UPI + Cash, Bank, Bank + Cash
   String _selectedPaymentMode = 'Cash';
-  File? _paymentProofFile;
-  String? _existingPaymentProofUrl;
+  final List<File> _paymentProofFiles = [];
+  List<String> _existingPaymentProofUrls = [];
 
   // Item Details
   final List<_ItemRowData> _items = [];
@@ -219,7 +219,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
       _deliveryDate = o.deliveryDate;
       _stallPickupDate = o.stallPickupDate;
       _selectedPaymentMode = ExpoOrder.normalizePaymentMode(o.paymentMode);
-      _existingPaymentProofUrl = o.paymentProofUrl;
+      _existingPaymentProofUrls = List<String>.from(o.effectivePaymentProofUrls);
       _advanceController.text = _formatEditableMoney(o.advanceAmount);
       _discountController.text =
           o.discountAmount > 0 ? _formatEditableMoney(o.discountAmount) : '';
@@ -268,9 +268,14 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
           d.onlineSplitText == '0' ? '' : d.onlineSplitText;
       _notesController.text = d.notes;
       _selectedPaymentMode = ExpoOrder.normalizePaymentMode(d.paymentMode);
-      if (d.paymentProofPath != null && d.paymentProofPath!.isNotEmpty) {
-        final f = File(d.paymentProofPath!);
-        if (f.existsSync()) _paymentProofFile = f;
+      final draftPaths = d.paymentProofPaths.isNotEmpty
+          ? d.paymentProofPaths
+          : (d.paymentProofPath != null && d.paymentProofPath!.isNotEmpty
+              ? [d.paymentProofPath!]
+              : const <String>[]);
+      for (final p in draftPaths) {
+        final f = File(p);
+        if (f.existsSync()) _paymentProofFiles.add(f);
       }
       _currentStep = d.currentStep.clamp(0, _steps.length - 1);
 
@@ -659,23 +664,37 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
   Future<void> _pickPaymentProof() async {
     final ImageSource? source = await _showImageSourceDialog(
       title: 'Payment Proof',
-      subtitle: 'Upload receipt from gallery or take photo now',
+      subtitle: 'Upload receipts from gallery or take photo now',
     );
     if (source == null) return;
 
     try {
-      final XFile? picked = await _imagePicker.pickImage(
-        source: source,
-        maxWidth: 900,
-        maxHeight: 900,
-        imageQuality: 60,
-      );
-      if (picked != null && mounted) {
-        final compressed = await _compressImageFile(File(picked.path));
-        if (mounted) {
-          setState(() {
-            _paymentProofFile = compressed;
-          });
+      if (source == ImageSource.gallery) {
+        final List<XFile> pickedList = await _imagePicker.pickMultiImage(
+          maxWidth: 900,
+          maxHeight: 900,
+          imageQuality: 60,
+        );
+        if (pickedList.isNotEmpty && mounted) {
+          final compressed = await Future.wait(
+            pickedList.map((xf) => _compressImageFile(File(xf.path))),
+          );
+          if (mounted) {
+            setState(() => _paymentProofFiles.addAll(compressed));
+          }
+        }
+      } else {
+        final XFile? picked = await _imagePicker.pickImage(
+          source: source,
+          maxWidth: 900,
+          maxHeight: 900,
+          imageQuality: 60,
+        );
+        if (picked != null && mounted) {
+          final compressed = await _compressImageFile(File(picked.path));
+          if (mounted) {
+            setState(() => _paymentProofFiles.add(compressed));
+          }
         }
       }
     } catch (e) {
@@ -848,7 +867,8 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
     setState(() {
       _selectedPaymentMode = mode;
       if (!ExpoOrder.modeRequiresReceipt(mode)) {
-        _paymentProofFile = null;
+        _paymentProofFiles.clear();
+        _existingPaymentProofUrls.clear();
       }
       if (ExpoOrder.modeIsSplit(mode)) {
         _syncReadOnlySplitTotal();
@@ -1148,7 +1168,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
       return true;
     }
     if (_notesController.text.trim().isNotEmpty) return true;
-    if (_paymentProofFile != null) return true;
+    if (_paymentProofFiles.isNotEmpty) return true;
     if (_items.any((it) =>
         it.itemNameController.text.trim().isNotEmpty ||
         it.mtcCodeController.text.trim().isNotEmpty ||
@@ -1182,7 +1202,9 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
       cashSplitText: _cashSplitController.text.trim(),
       onlineSplitText: _onlineSplitController.text.trim(),
       paymentMode: _selectedPaymentMode,
-      paymentProofPath: _paymentProofFile?.path,
+      paymentProofPath:
+          _paymentProofFiles.isNotEmpty ? _paymentProofFiles.first.path : null,
+      paymentProofPaths: _paymentProofFiles.map((f) => f.path).toList(),
       notes: _notesController.text.trim(),
       currentStep: _currentStep,
       items: _items.map((it) {
@@ -1271,10 +1293,9 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
     if (!_validateStep(2)) return;
 
     if (ExpoOrder.modeRequiresReceipt(_selectedPaymentMode) &&
-        _paymentProofFile == null &&
-        (_existingPaymentProofUrl == null ||
-            _existingPaymentProofUrl!.trim().isEmpty)) {
-      _showSnack('Please upload the receipt photo before submitting.');
+        _paymentProofFiles.isEmpty &&
+        _existingPaymentProofUrls.isEmpty) {
+      _showSnack('Please upload at least one receipt photo before submitting.');
       return;
     }
 
@@ -1318,16 +1339,18 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
       final currentName = cache.username ?? user?.displayName ?? 'Sales User';
       final currentBranch = cache.branch ?? '';
 
-      // 1. Upload payment proof concurrently if provided to dedicated bucket
-      final Future<String?> paymentProofFuture = (_paymentProofFile != null &&
-              ExpoOrder.modeRequiresReceipt(_selectedPaymentMode))
-          ? ExpoService.instance.uploadFile(
-              _paymentProofFile!,
-              bucketName: ExpoOrder.modeUsesUpiBucket(_selectedPaymentMode)
-                  ? ExpoSupabaseConfig.bucketUpiProofs
-                  : ExpoSupabaseConfig.bucketBankProofs,
-            )
-          : Future.value(_existingPaymentProofUrl);
+      // 1. Upload payment proof images concurrently to dedicated bucket
+      final String proofBucket =
+          ExpoOrder.modeUsesUpiBucket(_selectedPaymentMode)
+              ? ExpoSupabaseConfig.bucketUpiProofs
+              : ExpoSupabaseConfig.bucketBankProofs;
+      final List<Future<String?>> paymentProofFutures =
+          ExpoOrder.modeRequiresReceipt(_selectedPaymentMode)
+              ? _paymentProofFiles
+                  .map((f) =>
+                      ExpoService.instance.uploadFile(f, bucketName: proofBucket))
+                  .toList()
+              : const [];
 
       // 2. Upload item photos concurrently if provided to item bucket
       final List<Future<String?>> itemPhotoFutures = _items.map((it) {
@@ -1342,12 +1365,27 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
 
       // Wait for all uploads simultaneously
       final uploadResults = await Future.wait([
-        paymentProofFuture,
+        ...paymentProofFutures,
         ...itemPhotoFutures,
       ]);
 
-      final paymentProofUrl = uploadResults[0];
-      final itemPhotoUrls = uploadResults.sublist(1);
+      final int proofCount = paymentProofFutures.length;
+      final List<String> uploadedProofUrls = uploadResults
+          .take(proofCount)
+          .whereType<String>()
+          .where((u) => u.trim().isNotEmpty)
+          .toList();
+      final List<String> allPaymentProofUrls = ExpoOrder.modeRequiresReceipt(
+              _selectedPaymentMode)
+          ? [
+              ..._existingPaymentProofUrls
+                  .where((u) => u.trim().isNotEmpty),
+              ...uploadedProofUrls,
+            ]
+          : const [];
+      final String? paymentProofUrl =
+          allPaymentProofUrls.isNotEmpty ? allPaymentProofUrls.first : null;
+      final itemPhotoUrls = uploadResults.sublist(proofCount);
 
       // 3. Build items list
       final List<ExpoOrderItem> orderItems = [];
@@ -1419,6 +1457,7 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
         cashAmount: savedCashAmount,
         onlineAmount: savedOnlineAmount,
         paymentProofUrl: paymentProofUrl,
+        paymentProofUrls: allPaymentProofUrls,
         notes: _notesController.text.trim(),
         deliveryDate: _selectedOrderType == 'Booking' ? _deliveryDate : null,
         stallPickupDate:
@@ -2858,32 +2897,91 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
             ],
           ),
           const SizedBox(height: 10),
-          if (_paymentProofFile != null ||
-              (_existingPaymentProofUrl != null &&
-                  _existingPaymentProofUrl!.trim().isNotEmpty)) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: _paymentProofFile != null
-                  ? Image.file(
-                      _paymentProofFile!,
-                      height: 140,
-                      width: double.infinity,
-                      cacheWidth: 600,
-                      fit: BoxFit.cover,
-                    )
-                  : Image.network(
-                      _existingPaymentProofUrl!,
-                      height: 140,
-                      width: double.infinity,
-                      cacheWidth: 600,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox(
-                        height: 80,
-                        child: Center(
-                          child: Text('Unable to load existing receipt photo'),
-                        ),
+          if (_existingPaymentProofUrls.isNotEmpty ||
+              _paymentProofFiles.isNotEmpty) ...[
+            SizedBox(
+              height: 120,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (int i = 0; i < _existingPaymentProofUrls.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.network(
+                              _existingPaymentProofUrls[i],
+                              width: 110,
+                              height: 120,
+                              cacheWidth: 350,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 110,
+                                height: 120,
+                                color: Colors.grey.withValues(alpha: 0.2),
+                                child: const Icon(Icons.broken_image_rounded),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 4,
+                            right: 4,
+                            child: InkWell(
+                              onTap: () => setState(() =>
+                                  _existingPaymentProofUrls.removeAt(i)),
+                              child: Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: const BoxDecoration(
+                                  color: Colors.black54,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.close_rounded,
+                                    color: Colors.white, size: 15),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                  for (int i = 0; i < _paymentProofFiles.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.file(
+                              _paymentProofFiles[i],
+                              width: 110,
+                              height: 120,
+                              cacheWidth: 350,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          Positioned(
+                            top: 4,
+                            right: 4,
+                            child: InkWell(
+                              onTap: () => setState(
+                                  () => _paymentProofFiles.removeAt(i)),
+                              child: Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: const BoxDecoration(
+                                  color: Colors.black54,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.close_rounded,
+                                    color: Colors.white, size: 15),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
             const SizedBox(height: 8),
             Row(
@@ -2891,19 +2989,19 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
               children: [
                 TextButton.icon(
                   onPressed: _pickPaymentProof,
-                  icon: const Icon(Icons.refresh_rounded, size: 16),
-                  label: const Text('Change Photo'),
+                  icon: const Icon(Icons.add_a_photo_rounded, size: 16),
+                  label: const Text('Add More Photos'),
                 ),
                 TextButton.icon(
                   onPressed: () {
                     setState(() {
-                      _paymentProofFile = null;
-                      _existingPaymentProofUrl = null;
+                      _paymentProofFiles.clear();
+                      _existingPaymentProofUrls.clear();
                     });
                   },
                   icon: const Icon(Icons.delete_outline_rounded,
                       color: Colors.redAccent, size: 16),
-                  label: const Text('Remove',
+                  label: const Text('Clear All',
                       style: TextStyle(color: Colors.redAccent)),
                 ),
               ],

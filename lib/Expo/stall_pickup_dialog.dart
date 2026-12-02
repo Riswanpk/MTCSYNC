@@ -51,7 +51,7 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
   late final TextEditingController _receivedController;
 
   String _selectedMode = 'Cash';
-  File? _receiptFile;
+  final List<File> _receiptFiles = [];
   File? _deliveryPhotoFile;
   bool _isSaving = false;
   String? _errorText;
@@ -103,7 +103,7 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
       _selectedMode = mode;
       _errorText = null;
       if (!ExpoOrder.modeRequiresReceipt(mode)) {
-        _receiptFile = null;
+        _receiptFiles.clear();
       }
       if (ExpoOrder.modeIsSplit(mode)) {
         _syncReadOnlySplitTotal();
@@ -173,6 +173,7 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
   Future<void> _showImagePickerSheet({
     required String title,
     required void Function(File file) onPicked,
+    bool allowMultiple = false,
   }) async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final source = await showModalBottomSheet<ImageSource>(
@@ -212,13 +213,47 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
       ),
     );
     if (source != null) {
-      await _pickImage(source, onPicked: onPicked);
+      await _handlePickedSource(source,
+          onPicked: onPicked, allowMultiple: allowMultiple);
     }
+  }
+
+  Future<void> _handlePickedSource(
+    ImageSource source, {
+    required void Function(File file) onPicked,
+    required bool allowMultiple,
+  }) async {
+    if (source == ImageSource.gallery && allowMultiple) {
+      try {
+        final pickedList = await _picker.pickMultiImage(
+          maxWidth: 900,
+          maxHeight: 900,
+          imageQuality: 60,
+        );
+        if (pickedList.isNotEmpty && mounted) {
+          final compressed = await Future.wait(
+            pickedList.map((xf) => _compressImage(File(xf.path))),
+          );
+          if (mounted) {
+            setState(() {
+              for (final f in compressed) {
+                onPicked(f);
+              }
+            });
+          }
+        }
+      } catch (e) {
+        debugPrint('Error picking pickup images: $e');
+      }
+      return;
+    }
+    await _pickImage(source, onPicked: onPicked);
   }
 
   Future<void> _showReceiptPickerSheet() => _showImagePickerSheet(
         title: 'Pickup Payment Receipt',
-        onPicked: (file) => _receiptFile = file,
+        allowMultiple: true,
+        onPicked: (file) => _receiptFiles.add(file),
       );
 
   Future<void> _showDeliveryPhotoPickerSheet() => _showImagePickerSheet(
@@ -308,7 +343,7 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
 
     if (balance > 0 &&
         ExpoOrder.modeRequiresReceipt(_selectedMode) &&
-        _receiptFile == null) {
+        _receiptFiles.isEmpty) {
       setState(() {
         _errorText = 'Payment receipt is mandatory for $_selectedMode.';
       });
@@ -321,16 +356,19 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
     });
 
     try {
-      String? proofUrl;
-      if (_receiptFile != null &&
+      List<String> proofUrls = [];
+      if (_receiptFiles.isNotEmpty &&
           ExpoOrder.modeRequiresReceipt(_selectedMode)) {
-        proofUrl = await ExpoService.instance.uploadFile(
-          _receiptFile!,
-          bucketName: ExpoOrder.modeUsesUpiBucket(_selectedMode)
-              ? ExpoSupabaseConfig.bucketUpiProofs
-              : ExpoSupabaseConfig.bucketBankProofs,
+        final bucket = ExpoOrder.modeUsesUpiBucket(_selectedMode)
+            ? ExpoSupabaseConfig.bucketUpiProofs
+            : ExpoSupabaseConfig.bucketBankProofs;
+        proofUrls = await Future.wait(
+          _receiptFiles.map(
+            (f) => ExpoService.instance.uploadFile(f, bucketName: bucket),
+          ),
         );
       }
+      final String? proofUrl = proofUrls.isNotEmpty ? proofUrls.first : null;
 
       String? deliveryPhotoUrl;
       if (_deliveryPhotoFile != null) {
@@ -353,6 +391,7 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
         pickupCashAmount: pickupCash,
         pickupOnlineAmount: pickupOnline,
         pickupPaymentProofUrl: proofUrl,
+        pickupPaymentProofUrls: proofUrls,
         deliveryPhotoUrl: deliveryPhotoUrl,
         completeImmediately: completeImmediately,
       );
@@ -601,14 +640,47 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
                 ),
                 if (requiresReceipt) ...[
                   const SizedBox(height: 12),
-                  if (_receiptFile != null) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.file(
-                        _receiptFile!,
-                        height: 110,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
+                  if (_receiptFiles.isNotEmpty) ...[
+                    SizedBox(
+                      height: 105,
+                      child: ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _receiptFiles.length,
+                        itemBuilder: (_, idx) => Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Stack(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.file(
+                                  _receiptFiles[idx],
+                                  width: 96,
+                                  height: 105,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                              Positioned(
+                                top: 4,
+                                right: 4,
+                                child: InkWell(
+                                  onTap: _isSaving
+                                      ? null
+                                      : () => setState(
+                                          () => _receiptFiles.removeAt(idx)),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(3),
+                                    decoration: const BoxDecoration(
+                                      color: Colors.black54,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(Icons.close_rounded,
+                                        color: Colors.white, size: 14),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -617,16 +689,16 @@ class _StallPickupPaymentDialogState extends State<_StallPickupPaymentDialog> {
                       children: [
                         TextButton.icon(
                           onPressed: _isSaving ? null : _showReceiptPickerSheet,
-                          icon: const Icon(Icons.refresh_rounded, size: 16),
-                          label: const Text('Change'),
+                          icon: const Icon(Icons.add_a_photo_rounded, size: 16),
+                          label: const Text('Add More'),
                         ),
                         TextButton.icon(
                           onPressed: _isSaving
                               ? null
-                              : () => setState(() => _receiptFile = null),
+                              : () => setState(() => _receiptFiles.clear()),
                           icon: const Icon(Icons.delete_outline_rounded,
                               color: Colors.redAccent, size: 16),
-                          label: const Text('Remove',
+                          label: const Text('Clear All',
                               style: TextStyle(color: Colors.redAccent)),
                         ),
                       ],

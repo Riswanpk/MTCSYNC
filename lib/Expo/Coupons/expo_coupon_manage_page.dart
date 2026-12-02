@@ -1,5 +1,7 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../Navigation/user_cache_service.dart';
 import '../expo_service.dart';
 
 enum CouponManageMode { issue, remove, edit }
@@ -138,24 +140,44 @@ class _ExpoCouponManagePageState extends State<ExpoCouponManagePage> {
       setState(() => _isSaving = true);
       try {
         final updated = <Map<String, dynamic>>[];
+        final removedSerials = <String>{};
         for (int i = 0; i < widget.existingSerials.length; i++) {
           if (!_selectedRemoveIndices.contains(i)) {
             updated.add(widget.existingSerials[i]);
+          } else {
+            final s = (widget.existingSerials[i]['serial'] ?? '')
+                .toString()
+                .trim();
+            if (s.isNotEmpty) removedSerials.add(s);
           }
         }
         final newTaken =
             (widget.couponsTaken - _selectedRemoveIndices.length)
                 .clamp(0, widget.totalEligibleCoupons);
+        final reconciled = await ExpoService.instance
+            .reconcileExhibitionCoupons(widget.exhibitionId);
+        final existingAddedBy = reconciled.addedBy[widget.customerKey] ?? [];
+        List<Map<String, dynamic>>? updatedAddedBy;
+        if (existingAddedBy.isNotEmpty) {
+          updatedAddedBy = newTaken == 0
+              ? <Map<String, dynamic>>[]
+              : existingAddedBy
+                  .where((e) => !removedSerials
+                      .contains((e['serial'] ?? '').toString().trim()))
+                  .toList();
+        }
         await ExpoService.instance.upsertCustomerCouponsTaken(
           exhibitionId: widget.exhibitionId,
           customerPhone: widget.customerKey,
           couponsTaken: newTaken,
           couponSerials: updated,
+          addedBy: updatedAddedBy,
         );
         if (!mounted) return;
         Navigator.of(context).pop({
           'couponsTaken': newTaken,
           'couponSerials': updated,
+          if (updatedAddedBy != null) 'addedBy': updatedAddedBy,
         });
       } catch (e) {
         if (mounted) {
@@ -197,6 +219,8 @@ class _ExpoCouponManagePageState extends State<ExpoCouponManagePage> {
           .reconcileExhibitionCoupons(widget.exhibitionId);
       final latestSerialsMap = reconciled.couponSerials;
       final latestTakenMap = reconciled.couponsTaken;
+      final latestAddedBy = List<Map<String, dynamic>>.from(
+          reconciled.addedBy[widget.customerKey] ?? []);
       final latestTaken = latestTakenMap[widget.customerKey] ?? 0;
       final latestCustomerSerials =
           List<Map<String, dynamic>>.from(latestSerialsMap[widget.customerKey] ?? []);
@@ -239,21 +263,50 @@ class _ExpoCouponManagePageState extends State<ExpoCouponManagePage> {
           ? latestCustomerSerials
           : List<Map<String, dynamic>>.from(widget.existingSerials);
       int newTaken = latestTaken;
+      List<Map<String, dynamic>>? updatedAddedBy;
 
       if (widget.mode == CouponManageMode.issue) {
         final nowIso = DateTime.now().toIso8601String();
+        final cache = UserCacheService.instance;
+        try {
+          await cache.ensureLoaded();
+        } catch (_) {}
+        final username = (cache.username ?? '').trim().isNotEmpty
+            ? cache.username!.trim()
+            : (FirebaseAuth.instance.currentUser?.email ?? 'Unknown');
+        updatedAddedBy = List<Map<String, dynamic>>.from(latestAddedBy);
         for (final s in normalized) {
           updated.add({'serial': s, 'issued_at': nowIso});
+          updatedAddedBy.add({
+            'username': username,
+            'serial': s,
+            'issued_at': nowIso,
+          });
         }
         newTaken = latestTaken + normalized.length;
       } else {
         for (int i = 0; i < _editIndices.length; i++) {
           final idx = _editIndices[i];
           if (idx < updated.length) {
+            final oldSerial = (updated[idx]['serial'] ?? '').toString().trim();
+            final newSerial = normalized[i];
             updated[idx] = {
               ...updated[idx],
-              'serial': normalized[i],
+              'serial': newSerial,
             };
+            if (latestAddedBy.isNotEmpty) {
+              updatedAddedBy ??=
+                  List<Map<String, dynamic>>.from(latestAddedBy);
+              for (int j = 0; j < updatedAddedBy.length; j++) {
+                if ((updatedAddedBy[j]['serial'] ?? '').toString().trim() ==
+                    oldSerial) {
+                  updatedAddedBy[j] = {
+                    ...updatedAddedBy[j],
+                    'serial': newSerial,
+                  };
+                }
+              }
+            }
           }
         }
       }
@@ -263,11 +316,13 @@ class _ExpoCouponManagePageState extends State<ExpoCouponManagePage> {
         customerPhone: widget.customerKey,
         couponsTaken: newTaken,
         couponSerials: updated,
+        addedBy: updatedAddedBy,
       );
       if (!mounted) return;
       Navigator.of(context).pop({
         'couponsTaken': newTaken,
         'couponSerials': updated,
+        if (updatedAddedBy != null) 'addedBy': updatedAddedBy,
       });
     } catch (e) {
       if (mounted) {

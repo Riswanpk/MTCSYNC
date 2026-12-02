@@ -27,6 +27,22 @@ DateTime? _parseNullableDate(dynamic field) {
 double _toDouble(dynamic v) => (v as num?)?.toDouble() ?? 0.0;
 int _toInt(dynamic v) => (v as num?)?.toInt() ?? 0;
 
+List<String> _parseStringList(dynamic raw, {String? fallback}) {
+  final out = <String>[];
+  final seen = <String>{};
+  if (raw is List) {
+    for (final item in raw) {
+      final s = item?.toString().trim() ?? '';
+      if (s.isNotEmpty && seen.add(s)) out.add(s);
+    }
+  }
+  final fb = fallback?.trim() ?? '';
+  if (fb.isNotEmpty && seen.add(fb)) {
+    out.insert(0, fb);
+  }
+  return out;
+}
+
 /// timestamptz columns: always send UTC ISO-8601.
 String _ts(DateTime d) => d.toUtc().toIso8601String();
 
@@ -298,11 +314,37 @@ class ExpoOrder {
   final double cashAmount; // Cash portion of initial payment
   final double onlineAmount; // UPI / Bank portion of initial payment
   final String? paymentProofUrl; // Public URL of receipt in Supabase Storage
+  final List<String> paymentProofUrls; // Multiple receipt URLs in Supabase Storage
   final String? pickupPaymentMode; // Mode used for remaining balance paid at Stall Pickup
   final double pickupAmount; // Total collected at Stall Pickup
   final double pickupCashAmount; // Cash collected at Stall Pickup
   final double pickupOnlineAmount; // UPI / Bank collected at Stall Pickup
   final String? pickupPaymentProofUrl; // Receipt URL uploaded at Stall Pickup
+  final List<String> pickupPaymentProofUrls; // Multiple pickup receipt URLs
+
+  List<String> get effectivePaymentProofUrls {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final u in paymentProofUrls) {
+      final t = u.trim();
+      if (t.isNotEmpty && seen.add(t)) out.add(t);
+    }
+    final single = paymentProofUrl?.trim() ?? '';
+    if (single.isNotEmpty && seen.add(single)) out.insert(0, single);
+    return out;
+  }
+
+  List<String> get effectivePickupPaymentProofUrls {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final u in pickupPaymentProofUrls) {
+      final t = u.trim();
+      if (t.isNotEmpty && seen.add(t)) out.add(t);
+    }
+    final single = pickupPaymentProofUrl?.trim() ?? '';
+    if (single.isNotEmpty && seen.add(single)) out.insert(0, single);
+    return out;
+  }
   final String? deliveryPhotoUrl;
   final DateTime? pickedUpAt; // Timestamp when stall delivery was picked up
   final String notes; // Order notes
@@ -372,11 +414,13 @@ class ExpoOrder {
     this.cashAmount = 0.0,
     this.onlineAmount = 0.0,
     this.paymentProofUrl,
+    this.paymentProofUrls = const [],
     this.pickupPaymentMode,
     this.pickupAmount = 0.0,
     this.pickupCashAmount = 0.0,
     this.pickupOnlineAmount = 0.0,
     this.pickupPaymentProofUrl,
+    this.pickupPaymentProofUrls = const [],
     this.deliveryPhotoUrl,
     this.pickedUpAt,
     this.notes = '',
@@ -436,10 +480,10 @@ class ExpoOrder {
       'payment_mode': normalizePaymentMode(paymentMode),
       'cash_amount': cashAmount,
       'online_amount': onlineAmount,
-      'payment_proof_url':
-          (paymentProofUrl != null && paymentProofUrl!.isNotEmpty)
-              ? paymentProofUrl
-              : null,
+      'payment_proof_url': effectivePaymentProofUrls.isNotEmpty
+          ? effectivePaymentProofUrls.first
+          : null,
+      'payment_proof_urls': effectivePaymentProofUrls,
       'pickup_payment_mode':
           (pickupPaymentMode != null && pickupPaymentMode!.isNotEmpty)
               ? normalizePaymentMode(pickupPaymentMode)
@@ -447,10 +491,10 @@ class ExpoOrder {
       'pickup_amount': pickupAmount,
       'pickup_cash_amount': pickupCashAmount,
       'pickup_online_amount': pickupOnlineAmount,
-      'pickup_payment_proof_url':
-          (pickupPaymentProofUrl != null && pickupPaymentProofUrl!.isNotEmpty)
-              ? pickupPaymentProofUrl
-              : null,
+      'pickup_payment_proof_url': effectivePickupPaymentProofUrls.isNotEmpty
+          ? effectivePickupPaymentProofUrls.first
+          : null,
+      'pickup_payment_proof_urls': effectivePickupPaymentProofUrls,
       'picked_up_at': pickedUpAt != null ? _ts(pickedUpAt!) : null,
       'notes': notes.trim().isNotEmpty ? notes.trim() : null,
       'delivery_date': deliveryDate != null ? _dateOnly(deliveryDate!) : null,
@@ -520,6 +564,8 @@ class ExpoOrder {
       cashAmount: _toDouble(data['cash_amount']),
       onlineAmount: _toDouble(data['online_amount']),
       paymentProofUrl: data['payment_proof_url'],
+      paymentProofUrls: _parseStringList(data['payment_proof_urls'],
+          fallback: data['payment_proof_url']?.toString()),
       pickupPaymentMode: data['pickup_payment_mode'] != null &&
               data['pickup_payment_mode'].toString().trim().isNotEmpty
           ? normalizePaymentMode(data['pickup_payment_mode'].toString())
@@ -528,6 +574,9 @@ class ExpoOrder {
       pickupCashAmount: _toDouble(data['pickup_cash_amount']),
       pickupOnlineAmount: _toDouble(data['pickup_online_amount']),
       pickupPaymentProofUrl: data['pickup_payment_proof_url'],
+      pickupPaymentProofUrls: _parseStringList(
+          data['pickup_payment_proof_urls'],
+          fallback: data['pickup_payment_proof_url']?.toString()),
       deliveryPhotoUrl: data['delivery_photo_url'],
       pickedUpAt: _parseNullableDate(data['picked_up_at']),
       notes: (data['notes'] ?? '').toString(),
@@ -589,11 +638,13 @@ class ExpoOrder {
     double? cashAmount,
     double? onlineAmount,
     String? paymentProofUrl,
+    List<String>? paymentProofUrls,
     String? pickupPaymentMode,
     double? pickupAmount,
     double? pickupCashAmount,
     double? pickupOnlineAmount,
     String? pickupPaymentProofUrl,
+    List<String>? pickupPaymentProofUrls,
     DateTime? pickedUpAt,
     String? notes,
     DateTime? deliveryDate,
@@ -652,12 +703,15 @@ class ExpoOrder {
       cashAmount: cashAmount ?? this.cashAmount,
       onlineAmount: onlineAmount ?? this.onlineAmount,
       paymentProofUrl: paymentProofUrl ?? this.paymentProofUrl,
+      paymentProofUrls: paymentProofUrls ?? this.paymentProofUrls,
       pickupPaymentMode: pickupPaymentMode ?? this.pickupPaymentMode,
       pickupAmount: pickupAmount ?? this.pickupAmount,
       pickupCashAmount: pickupCashAmount ?? this.pickupCashAmount,
       pickupOnlineAmount: pickupOnlineAmount ?? this.pickupOnlineAmount,
       pickupPaymentProofUrl:
           pickupPaymentProofUrl ?? this.pickupPaymentProofUrl,
+      pickupPaymentProofUrls:
+          pickupPaymentProofUrls ?? this.pickupPaymentProofUrls,
       pickedUpAt: pickedUpAt ?? this.pickedUpAt,
       notes: notes ?? this.notes,
       deliveryDate: deliveryDate ?? this.deliveryDate,
@@ -1434,17 +1488,14 @@ class ExpoService {
   /// Permanently deletes an order and any uploaded receipt/item/delivery images
   /// from Supabase Storage.
   Future<void> deleteOrder(ExpoOrder order) async {
-    final urls = <String>[
-      if (order.paymentProofUrl != null && order.paymentProofUrl!.isNotEmpty)
-        order.paymentProofUrl!,
-      if (order.pickupPaymentProofUrl != null &&
-          order.pickupPaymentProofUrl!.isNotEmpty)
-        order.pickupPaymentProofUrl!,
+    final urls = <String>{
+      ...order.effectivePaymentProofUrls,
+      ...order.effectivePickupPaymentProofUrls,
       if (order.deliveryPhotoUrl != null && order.deliveryPhotoUrl!.isNotEmpty)
         order.deliveryPhotoUrl!,
       for (final it in order.items)
         if (it.photoUrl != null && it.photoUrl!.isNotEmpty) it.photoUrl!,
-    ];
+    }.toList();
 
     for (final url in urls) {
       try {
@@ -1515,6 +1566,7 @@ class ExpoService {
     double pickupCashAmount = 0.0,
     double pickupOnlineAmount = 0.0,
     String? pickupPaymentProofUrl,
+    List<String>? pickupPaymentProofUrls,
     String? deliveryPhotoUrl,
     bool completeImmediately = true,
   }) async {
@@ -1542,8 +1594,17 @@ class ExpoService {
       payload['pickup_amount'] = pickupAmount;
       payload['pickup_cash_amount'] = pickupCashAmount;
       payload['pickup_online_amount'] = pickupOnlineAmount;
-      if (pickupPaymentProofUrl != null && pickupPaymentProofUrl.isNotEmpty) {
-        payload['pickup_payment_proof_url'] = pickupPaymentProofUrl;
+      final cleanUrls = <String>[
+        ...?pickupPaymentProofUrls?.where((u) => u.trim().isNotEmpty),
+        if (pickupPaymentProofUrl != null &&
+            pickupPaymentProofUrl.trim().isNotEmpty &&
+            !(pickupPaymentProofUrls ?? const [])
+                .contains(pickupPaymentProofUrl))
+          pickupPaymentProofUrl.trim(),
+      ];
+      if (cleanUrls.isNotEmpty) {
+        payload['pickup_payment_proof_url'] = cleanUrls.first;
+        payload['pickup_payment_proof_urls'] = cleanUrls;
       }
     }
 
@@ -1734,6 +1795,7 @@ class ExpoService {
   Future<({
     Map<String, int> couponsTaken,
     Map<String, List<Map<String, dynamic>>> couponSerials,
+    Map<String, List<Map<String, dynamic>>> addedBy,
   })> reconcileExhibitionCoupons(
     String exhibitionId, {
     List<ExpoOrder>? preloadedOrders,
@@ -1770,11 +1832,12 @@ class ExpoService {
     }
 
     final rows = await _table(_customerCouponsTable)
-        .select('customer_phone, coupons_taken, coupon_serials')
+        .select('customer_phone, coupons_taken, coupon_serials, added_by')
         .eq('exhibition_id', exhibitionId);
 
     final couponsTaken = <String, int>{};
     final couponSerials = <String, List<Map<String, dynamic>>>{};
+    final addedByMap = <String, List<Map<String, dynamic>>>{};
 
     for (final row in rows) {
       final phone = (row['customer_phone'] ?? '').toString();
@@ -1785,6 +1848,13 @@ class ExpoService {
       final rawSerials = row['coupon_serials'];
       final serials = rawSerials is List
           ? rawSerials
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
+      final rawAddedBy = row['added_by'];
+      final addedBy = rawAddedBy is List
+          ? rawAddedBy
               .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
               .toList()
@@ -1802,11 +1872,28 @@ class ExpoService {
       final newSerials = serials.length > newTaken
           ? serials.take(newTaken).toList()
           : serials;
+      final keptSerialSet = newSerials
+          .map((e) => (e['serial'] ?? '').toString().trim())
+          .where((s) => s.isNotEmpty)
+          .toSet();
+      final newAddedBy = newTaken == 0
+          ? <Map<String, dynamic>>[]
+          : (addedBy.isEmpty
+              ? addedBy
+              : addedBy
+                  .where((e) =>
+                      keptSerialSet.isEmpty ||
+                      keptSerialSet
+                          .contains((e['serial'] ?? '').toString().trim()))
+                  .toList());
 
-      if (newTaken != taken || newSerials.length != serials.length) {
+      if (newTaken != taken ||
+          newSerials.length != serials.length ||
+          newAddedBy.length != addedBy.length) {
         await _table(_customerCouponsTable).update({
           'coupons_taken': newTaken,
           'coupon_serials': newSerials,
+          if (addedBy.isNotEmpty) 'added_by': newAddedBy,
         }).eq('exhibition_id', exhibitionId).eq('customer_phone', phone);
 
         if (newTaken == 0) {
@@ -1820,11 +1907,15 @@ class ExpoService {
 
       couponsTaken[phone] = newTaken;
       couponSerials[phone] = newSerials;
+      if (newAddedBy.isNotEmpty) {
+        addedByMap[phone] = newAddedBy;
+      }
     }
 
     return (
       couponsTaken: couponsTaken,
       couponSerials: couponSerials,
+      addedBy: addedByMap,
     );
   }
 
@@ -1870,6 +1961,7 @@ class ExpoService {
     required String customerPhone,
     required int couponsTaken,
     List<Map<String, dynamic>>? couponSerials,
+    List<Map<String, dynamic>>? addedBy,
   }) async {
     final safeCount = couponsTaken < 0 ? 0 : couponsTaken;
     final payload = <String, dynamic>{
@@ -1881,6 +1973,9 @@ class ExpoService {
       payload['coupon_serials'] = couponSerials;
     } else if (safeCount == 0) {
       payload['coupon_serials'] = const <Map<String, dynamic>>[];
+    }
+    if (addedBy != null) {
+      payload['added_by'] = addedBy;
     }
     await _table(_customerCouponsTable).upsert(
       payload,

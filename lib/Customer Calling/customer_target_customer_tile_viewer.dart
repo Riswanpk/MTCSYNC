@@ -152,12 +152,14 @@ class _SalesCustomerTileViewerState extends State<SalesCustomerTileViewer>
     _callStartTime = null;
 
     // Always trigger direct targeted status update
-    updateCallStatusInFirestore(
-      customer: customer,
-      context: context,
-      mounted: mounted,
-      docId: widget.docId,
-    );
+    if (mounted) {
+      updateCallStatusInFirestore(
+        customer: customer,
+        context: context,
+        mounted: mounted,
+        docId: widget.docId,
+      );
+    }
 
     if (widget.onStatusChanged != null) {
       await widget.onStatusChanged!(remarksController.text.trim());
@@ -179,6 +181,7 @@ class _SalesCustomerTileViewerState extends State<SalesCustomerTileViewer>
   }
 
   Future<bool> _checkIfCallWasMade() async {
+    if (!mounted) return false;
     if (_pendingCallNumber == null || _callStartTime == null) return false;
     if (_checkingCall) return false;
     _checkingCall = true;
