@@ -463,6 +463,70 @@ class ExpoPdfService {
     );
     if (phone == null || phone.isEmpty) return;
 
+    String? selectedPackage;
+    try {
+      final installed = await _waChannel
+          .invokeListMethod<String>('getInstalledWhatsApps');
+      if (installed != null && installed.length > 1 && context.mounted) {
+        selectedPackage = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Choose WhatsApp'),
+            content: const Text(
+              'Select which WhatsApp account to send the PDF from:',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              if (installed.contains('com.whatsapp'))
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2E7D32),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop('com.whatsapp'),
+                  icon: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: Image.asset(
+                      'assets/images/whatsapp_logo.png',
+                      width: 20,
+                      height: 20,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  label: const Text('Whatsapp'),
+                ),
+              if (installed.contains('com.whatsapp.w4b'))
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF005BAC),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop('com.whatsapp.w4b'),
+                  icon: ClipOval(
+                    child: Image.asset(
+                      'assets/images/whatsapp_business_logo.jpg',
+                      width: 20,
+                      height: 20,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  label: const Text('Business'),
+                ),
+            ],
+          ),
+        );
+        if (selectedPackage == null) return;
+      } else if (installed != null && installed.length == 1) {
+        selectedPackage = installed.first;
+      }
+    } catch (_) {
+      // Fallback to default package order in native handler
+    }
+
+    if (!context.mounted) return;
     final full = phone.length == 10 ? '91$phone' : phone;
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -472,6 +536,7 @@ class ExpoPdfService {
         'phone': full,
         'path': file.path,
         'text': 'Order bill - ${order.shopName}',
+        if (selectedPackage != null) 'package': selectedPackage,
       });
       if (ok != true) {
         await Share.shareXFiles([XFile(file.path)]);

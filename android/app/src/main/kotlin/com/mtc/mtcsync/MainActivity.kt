@@ -19,16 +19,33 @@ class MainActivity : FlutterFragmentActivity() {
         
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.mtc.mtcsync/whatsapp").setMethodCallHandler { call, result ->
             when (call.method) {
+                "getInstalledWhatsApps" -> {
+                    val candidates = listOf("com.whatsapp", "com.whatsapp.w4b")
+                    val installed = candidates.filter { pkg ->
+                        try {
+                            packageManager.getPackageInfo(pkg, 0)
+                            true
+                        } catch (e: Exception) {
+                            false
+                        }
+                    }
+                    result.success(installed)
+                }
                 "shareFile" -> {
                     try {
                         val phone = call.argument<String>("phone") ?: ""
                         val path = call.argument<String>("path") ?: ""
                         val text = call.argument<String>("text") ?: ""
+                        val preferredPackage = call.argument<String>("package")
                         val file = java.io.File(path)
                         val uri = androidx.core.content.FileProvider.getUriForFile(
                             this, "$packageName.wa_share_provider", file
                         )
-                        val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
+                        val packages = if (!preferredPackage.isNullOrBlank()) {
+                            listOf(preferredPackage)
+                        } else {
+                            listOf("com.whatsapp", "com.whatsapp.w4b")
+                        }
                         var launched = false
                         for (pkg in packages) {
                             val installed = try {
