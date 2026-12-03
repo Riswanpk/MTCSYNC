@@ -8,6 +8,7 @@ import '../expo_service.dart';
 import '../stall_pickup_dialog.dart';
 import 'expo_order_form.dart';
 import '../expo_draft_service.dart';
+import '../expo_pending_order_queue.dart';
 
 const Color primaryBlue = Color(0xFF005BAC);
 const Color primaryGreen = Color(0xFF8CC63F);
@@ -75,6 +76,7 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
   @override
   void initState() {
     super.initState();
+    ExpoPendingOrderQueue.instance.startAutoRetry();
     _selectedExhibition = widget.initialExhibition;
     _initUser();
   }
@@ -1293,6 +1295,52 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
                       );
                     },
                   ),
+                ),
+                ValueListenableBuilder<int>(
+                  valueListenable: ExpoPendingOrderQueue.instance.pendingCount,
+                  builder: (context, count, _) {
+                    if (count <= 0) return const SizedBox.shrink();
+                    return Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: Colors.orange.withValues(alpha: 0.45)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.cloud_upload_rounded,
+                              color: Colors.orange, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '$count order${count > 1 ? 's' : ''} queued offline — retrying automatically',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                ExpoPendingOrderQueue.instance.processQueue(),
+                            style: TextButton.styleFrom(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text('Retry Now',
+                                style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
                 Expanded(
                   child: StreamBuilder<List<ExpoOrder>>(

@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../Navigation/user_cache_service.dart';
 import '../expo_draft_service.dart';
+import '../expo_pending_order_queue.dart';
 import '../expo_service.dart';
 import '../expo_states_districts_service.dart';
 import '../expo_supabase_config.dart';
@@ -1527,6 +1528,109 @@ class _ExpoOrderFormPageState extends State<ExpoOrderFormPage> {
         Navigator.of(context).pop();
       }
     } catch (e) {
+      if (widget.existingOrder == null) {
+        try {
+          final user = FirebaseAuth.instance.currentUser;
+          final cache = UserCacheService.instance;
+          final isSpot = _selectedOrderType == 'Spot Delivery';
+          final normalizedMode =
+              ExpoOrder.normalizePaymentMode(_selectedPaymentMode);
+          final paidNow = isSpot ? _netTotal : _advanceAmount;
+          double savedCash = 0.0;
+          double savedOnline = 0.0;
+          if (ExpoOrder.modeIsSplit(normalizedMode)) {
+            savedCash = _round2(_cashSplitAmount);
+            savedOnline = _round2(_onlineSplitAmount);
+          } else if (normalizedMode == 'Cash') {
+            savedCash = _round2(paidNow);
+          } else {
+            savedOnline = _round2(paidNow);
+          }
+          final queuedItems = _items
+              .map((it) => ExpoOrderItem(
+                    mtcCode: it.mtcCodeController.text.trim(),
+                    itemName: it.itemNameController.text.trim(),
+                    description: it.descriptionController.text.trim(),
+                    qty: int.tryParse(it.qtyController.text.trim()) ?? 1,
+                    rate: double.tryParse(it.rateController.text.trim()) ?? 0.0,
+                    gst: double.tryParse(it.gstController.text.trim()) ?? 18.0,
+                    gstType: it.gstType,
+                    total: _round2(it.total),
+                    photoUrl: it.existingPhotoUrl,
+                  ))
+              .toList();
+          final queuedOrder = ExpoOrder(
+            id: '',
+            exhibitionId: widget.exhibition.id,
+            exhibitionName: widget.exhibition.name,
+            orderType: _selectedOrderType,
+            orderDate: _orderDate,
+            shopName: _shopNameController.text.trim(),
+            customerName: _customerNameController.text.trim(),
+            place: _placeController.text.trim(),
+            district: _districtController.text.trim(),
+            state: _stateController.text.trim(),
+            phone: _phoneController.text.trim(),
+            preferredBranch:
+                isSpot ? 'N/A' : (_selectedPreferredBranch ?? 'N/A'),
+            preferredSalesman:
+                _selectedOrderType == 'Booking' ? _selectedSalesman : 'N/A',
+            items: queuedItems,
+            subtotal: _round2(_subtotal),
+            totalGst: _round2(_totalGst),
+            roundOff: _roundOff,
+            discountAmount: _discountAmount,
+            totalAmount: _netTotal,
+            totalQty: _totalQty,
+            advanceAmount: paidNow,
+            balanceAmount: isSpot ? 0.0 : _balanceAmount,
+            status: 'Pending Verification',
+            paymentMode: normalizedMode,
+            cashAmount: savedCash,
+            onlineAmount: savedOnline,
+            paymentProofUrls: _existingPaymentProofUrls,
+            paymentProofUrl: _existingPaymentProofUrls.isNotEmpty
+                ? _existingPaymentProofUrls.first
+                : null,
+            notes: _notesController.text.trim(),
+            deliveryDate:
+                _selectedOrderType == 'Booking' ? _deliveryDate : null,
+            stallPickupDate: _selectedOrderType == 'Stall Delivery'
+                ? _stallPickupDate
+                : null,
+            isConvertedToBooking: false,
+            stallPickupStatus: _selectedOrderType == 'Stall Delivery'
+                ? 'Pending Pickup'
+                : null,
+            createdUserId: user?.uid ?? '',
+            createdUserName:
+                cache.username ?? user?.displayName ?? 'Sales User',
+            createdUserBranch: cache.branch ?? '',
+            createdAt: DateTime.now(),
+          );
+          await ExpoPendingOrderQueue.instance.enqueue(PendingExpoOrder(
+            queueId: 'q_${DateTime.now().millisecondsSinceEpoch}',
+            draftId: _draftId,
+            orderMap: queuedOrder.toMap(),
+            paymentProofPaths:
+                _paymentProofFiles.map((f) => f.path).toList(),
+            itemPhotoPaths: _items.map((it) => it.photoFile?.path).toList(),
+            paymentMode: normalizedMode,
+            queuedAt: DateTime.now(),
+            lastError: e.toString(),
+          ));
+          _isOrderSubmitted = true;
+          _draftAutoSaveTimer?.cancel();
+          if (mounted) {
+            _showSnack(
+              'Server unavailable — order saved locally and will auto-send when back online.',
+              color: Colors.orange.shade800,
+            );
+            Navigator.of(context).pop();
+          }
+          return;
+        } catch (_) {}
+      }
       if (mounted) {
         _showSnack('Failed to submit order: $e');
       }

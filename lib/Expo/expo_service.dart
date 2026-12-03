@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -1061,6 +1062,11 @@ class ExpoService {
 
   final Set<String> _autoConvertedExhibitionIds = {};
 
+  _SharedReplayStream<List<Exhibition>>? _exhibitionsSharedStream;
+  _SharedReplayStream<List<ExpoOrder>>? _allOrdersSharedStream;
+  final Map<String, _SharedReplayStream<List<ExpoOrder>>> _ordersSharedStreams =
+      {};
+
   SupabaseClient get _db => ExpoSupabaseConfig.client;
 
   PostgrestQueryBuilder _table(String tableName) =>
@@ -1069,26 +1075,20 @@ class ExpoService {
   // --- Exhibitions Management ---
 
   Stream<List<Exhibition>> streamExhibitions() {
-    return _db
-        .schema(ExpoSupabaseConfig.schema)
-        .from(_exhibitionsTable)
-        .stream(primaryKey: ['id'])
-        .order('start_date', ascending: false)
-        .map((rows) => rows.map(Exhibition.fromMap).toList());
+    _exhibitionsSharedStream ??= _SharedReplayStream<List<Exhibition>>(
+      () => _db
+          .schema(ExpoSupabaseConfig.schema)
+          .from(_exhibitionsTable)
+          .stream(primaryKey: ['id'])
+          .order('start_date', ascending: false)
+          .map((rows) => rows.map(Exhibition.fromMap).toList()),
+    );
+    return _exhibitionsSharedStream!.stream;
   }
 
   Stream<List<Exhibition>> streamExhibitionsForUser(String userId) {
-    // Realtime streams support a single eq-filter only, so array membership
-    // is filtered client-side (exhibition count is tiny).
-    return _db
-        .schema(ExpoSupabaseConfig.schema)
-        .from(_exhibitionsTable)
-        .stream(primaryKey: ['id'])
-        .map((rows) {
-      final list = rows
-          .map(Exhibition.fromMap)
-          .where((e) => e.selectedUserIds.contains(userId))
-          .toList();
+    return streamExhibitions().map((all) {
+      final list = all.where((e) => e.selectedUserIds.contains(userId)).toList();
       list.sort((a, b) => b.startDate.compareTo(a.startDate));
       return list;
     });
@@ -1177,19 +1177,31 @@ class ExpoService {
         status != null && status.isNotEmpty && status != 'All';
     final filterUser = userId != null && userId.isNotEmpty;
 
-    return _db
-        .schema(ExpoSupabaseConfig.schema)
-        .from(_ordersTable)
-        .stream(primaryKey: ['id'])
-        .eq('exhibition_id', exhibitionId)
-        .map((rows) {
-      final orders = rows
-          .map(ExpoOrder.fromMap)
+    final shared = _ordersSharedStreams.putIfAbsent(
+      exhibitionId,
+      () => _SharedReplayStream<List<ExpoOrder>>(
+        () => _db
+            .schema(ExpoSupabaseConfig.schema)
+            .from(_ordersTable)
+            .stream(primaryKey: ['id'])
+            .eq('exhibition_id', exhibitionId)
+            .map((rows) {
+          final orders = rows.map(ExpoOrder.fromMap).toList();
+          orders.sort((a, b) => b.orderDate.compareTo(a.orderDate));
+          return orders;
+        }),
+      ),
+    );
+
+    if (!filterStatus && !filterUser) {
+      return shared.stream;
+    }
+
+    return shared.stream.map((orders) {
+      return orders
           .where((o) => !filterStatus || o.status == status)
           .where((o) => !filterUser || o.createdUserId == userId)
           .toList();
-      orders.sort((a, b) => b.orderDate.compareTo(a.orderDate));
-      return orders;
     });
   }
 
@@ -1765,12 +1777,26 @@ class ExpoService {
   }
 
   Future<List<ExpoOrder>> fetchOrdersForExhibition(String exhibitionId) async {
-    final rows = await _table(_ordersTable)
-        .select()
-        .eq('exhibition_id', exhibitionId);
-    final orders = rows
-        .map<ExpoOrder>((r) => ExpoOrder.fromMap(Map<String, dynamic>.from(r)))
-        .toList();
+    const int pageSize = 1000;
+    final List<Map<String, dynamic>> allRows = [];
+    int offset = 0;
+
+    while (true) {
+      final rows = await _table(_ordersTable)
+          .select()
+          .eq('exhibition_id', exhibitionId)
+          .order('id', ascending: true)
+          .range(offset, offset + pageSize - 1);
+      final batch = (rows as List)
+          .whereType<Map>()
+          .map((r) => Map<String, dynamic>.from(r))
+          .toList();
+      allRows.addAll(batch);
+      if (batch.length < pageSize) break;
+      offset += pageSize;
+    }
+
+    final orders = allRows.map<ExpoOrder>(ExpoOrder.fromMap).toList();
     orders.sort((a, b) {
       if (a.billNumber != null && b.billNumber != null) {
         return a.billNumber!.compareTo(b.billNumber!);
@@ -2028,12 +2054,15 @@ class ExpoService {
   }
 
   Stream<List<ExpoOrder>> streamAllOrders() {
-    return _db
-        .schema(ExpoSupabaseConfig.schema)
-        .from(_ordersTable)
-        .stream(primaryKey: ['id'])
-        .order('order_date', ascending: false)
-        .map((rows) => rows.map(ExpoOrder.fromMap).toList());
+    _allOrdersSharedStream ??= _SharedReplayStream<List<ExpoOrder>>(
+      () => _db
+          .schema(ExpoSupabaseConfig.schema)
+          .from(_ordersTable)
+          .stream(primaryKey: ['id'])
+          .order('order_date', ascending: false)
+          .map((rows) => rows.map(ExpoOrder.fromMap).toList()),
+    );
+    return _allOrdersSharedStream!.stream;
   }
 
   Future<void> assignOrdersToSalesman({
@@ -2343,5 +2372,67 @@ class ExpoService {
       debugPrint('Failed to fetch expo.item_upload_logs: $e');
       return [];
     }
+  }
+}
+
+/// Shares a single upstream Supabase Realtime stream across multiple listeners
+/// with latest-value replay and a brief cancel grace period to prevent
+/// `SocketJoinRateLimitReached` / `ChannelRateLimitReached` on widget rebuilds.
+class _SharedReplayStream<T> {
+  final Stream<T> Function() _factory;
+  StreamSubscription<T>? _sub;
+  Timer? _cancelTimer;
+  T? _latest;
+  bool _hasLatest = false;
+  final Set<StreamController<T>> _listeners = {};
+
+  _SharedReplayStream(this._factory);
+
+  Stream<T> get stream {
+    late StreamController<T> controller;
+    controller = StreamController<T>(
+      onListen: () {
+        _cancelTimer?.cancel();
+        _cancelTimer = null;
+        _listeners.add(controller);
+        if (_hasLatest) {
+          controller.add(_latest as T);
+        }
+        _ensureSubscribed();
+      },
+      onCancel: () {
+        _listeners.remove(controller);
+        if (_listeners.isEmpty) {
+          _cancelTimer?.cancel();
+          _cancelTimer = Timer(const Duration(seconds: 5), () {
+            if (_listeners.isEmpty) {
+              _sub?.cancel();
+              _sub = null;
+            }
+          });
+        }
+      },
+    );
+    return controller.stream;
+  }
+
+  void _ensureSubscribed() {
+    if (_sub != null) return;
+    _sub = _factory().listen(
+      (data) {
+        _latest = data;
+        _hasLatest = true;
+        for (final c in _listeners.toList()) {
+          if (!c.isClosed) c.add(data);
+        }
+      },
+      onError: (Object err, StackTrace st) {
+        for (final c in _listeners.toList()) {
+          if (!c.isClosed) c.addError(err, st);
+        }
+        _sub?.cancel();
+        _sub = null;
+      },
+    );
   }
 }
