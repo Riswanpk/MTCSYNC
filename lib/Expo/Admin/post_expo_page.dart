@@ -509,7 +509,11 @@ class _PostExpoPageState extends State<PostExpoPage>
     final Map<String, ({int qty, double total, double exclGst})> map = {};
     for (final o in orders) {
       for (final it in o.items) {
-        final key = it.itemName.trim().isNotEmpty ? it.itemName.trim() : it.mtcCode;
+        final code = it.mtcCode.trim();
+        final name = it.itemName.trim();
+        final key = (code.isNotEmpty && name.isNotEmpty)
+            ? '$code-$name'
+            : (name.isNotEmpty ? name : code);
         final prev = map[key] ?? (qty: 0, total: 0.0, exclGst: 0.0);
         final itemExclGst = it.gstType == 0
             ? ExpoOrderItem.calculateGstAmount(
@@ -598,9 +602,21 @@ class _PostExpoPageState extends State<PostExpoPage>
                       color: isDark ? const Color(0xFF0F243E) : Colors.white,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12)),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => _ItemBranchSalesPage(
+                                itemTitle: e.key,
+                                orders: orders,
+                              ),
+                            ),
+                          );
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -654,11 +670,344 @@ class _PostExpoPageState extends State<PostExpoPage>
                           ],
                         ),
                       ),
+                      ),
                     );
                   },
                 ),
         ),
       ],
+    );
+  }
+}
+
+class _ItemBranchSalesPage extends StatelessWidget {
+  final String itemTitle;
+  final List<ExpoOrder> orders;
+
+  const _ItemBranchSalesPage({
+    required this.itemTitle,
+    required this.orders,
+  });
+
+  static const Color _primaryBlue = Color(0xFF005BAC);
+  static const Color _primaryGreen = Color(0xFF8CC63F);
+
+  bool _isSpotOrStall(ExpoOrder o) =>
+      o.orderType == 'Spot Delivery' || o.orderType == 'Stall Delivery';
+
+  String _itemKey(ExpoOrderItem it) {
+    final code = it.mtcCode.trim();
+    final name = it.itemName.trim();
+    return (code.isNotEmpty && name.isNotEmpty)
+        ? '$code-$name'
+        : (name.isNotEmpty ? name : code);
+  }
+
+  String _fmtMoney(double v) =>
+      '₹${NumberFormat('#,##,##0.00', 'en_IN').format(v)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final Map<String, ({int qty, double total, double exclGst, int billCount})>
+        branchMap = {};
+    final Map<String, List<({ExpoOrder order, int qty, double total, double exclGst})>>
+        branchBills = {};
+
+    for (final o in orders) {
+      int orderItemQty = 0;
+      double orderItemTotal = 0.0;
+      double orderItemExclGst = 0.0;
+
+      for (final it in o.items) {
+        if (_itemKey(it) != itemTitle) continue;
+        orderItemQty += it.qty;
+        orderItemTotal += it.total;
+        if (it.gstType == 0) {
+          orderItemExclGst += ExpoOrderItem.calculateGstAmount(
+            it.qty,
+            it.rate,
+            it.gst,
+            gstType: 0,
+          );
+        }
+      }
+
+      if (orderItemQty <= 0) continue;
+
+      final branchKey = _isSpotOrStall(o)
+          ? 'SPOT & STALL'
+          : (o.preferredBranch.trim().isNotEmpty &&
+                  o.preferredBranch.trim().toUpperCase() != 'N/A'
+              ? o.preferredBranch.trim().toUpperCase()
+              : (o.createdUserBranch.trim().isNotEmpty
+                  ? o.createdUserBranch.trim().toUpperCase()
+                  : 'UNASSIGNED'));
+
+      final prev = branchMap[branchKey] ??
+          (qty: 0, total: 0.0, exclGst: 0.0, billCount: 0);
+      branchMap[branchKey] = (
+        qty: prev.qty + orderItemQty,
+        total: prev.total + orderItemTotal,
+        exclGst: prev.exclGst + orderItemExclGst,
+        billCount: prev.billCount + 1,
+      );
+      branchBills.putIfAbsent(branchKey, () => []).add((
+        order: o,
+        qty: orderItemQty,
+        total: orderItemTotal,
+        exclGst: orderItemExclGst,
+      ));
+    }
+
+    final list = branchMap.entries.toList()
+      ..sort((a, b) => b.value.total.compareTo(a.value.total));
+
+    return Scaffold(
+      backgroundColor:
+          isDark ? const Color(0xFF0A192F) : const Color(0xFFF4F7FA),
+      appBar: AppBar(
+        backgroundColor: _primaryBlue,
+        foregroundColor: Colors.white,
+        title: Text(
+          itemTitle,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+      ),
+      body: list.isEmpty
+          ? const Center(child: Text('No branch sales found for this item.'))
+          : ListView.builder(
+              padding: const EdgeInsets.all(14),
+              itemCount: list.length,
+              itemBuilder: (context, i) {
+                final e = list[i];
+                final bills = branchBills[e.key] ?? const [];
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  color: isDark ? const Color(0xFF0F243E) : Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => _ItemBranchBillsPage(
+                            itemTitle: itemTitle,
+                            branchName: e.key,
+                            bills: bills,
+                          ),
+                        ),
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          CircleAvatar(
+                            backgroundColor:
+                                _primaryBlue.withValues(alpha: 0.12),
+                            child: Icon(
+                              e.key == 'SPOT & STALL'
+                                  ? Icons.storefront_rounded
+                                  : Icons.account_tree_rounded,
+                              color: _primaryBlue,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  e.key,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 12,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Qty: ${e.value.qty} • ${e.value.billCount} ${e.value.billCount == 1 ? 'Bill' : 'Bills'}',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: isDark
+                                            ? Colors.white70
+                                            : Colors.black54,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                        color: _primaryGreen,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right_rounded,
+                              color: Colors.grey),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+class _ItemBranchBillsPage extends StatelessWidget {
+  final String itemTitle;
+  final String branchName;
+  final List<({ExpoOrder order, int qty, double total, double exclGst})> bills;
+
+  const _ItemBranchBillsPage({
+    required this.itemTitle,
+    required this.branchName,
+    required this.bills,
+  });
+
+  static const Color _primaryBlue = Color(0xFF005BAC);
+  static const Color _primaryGreen = Color(0xFF8CC63F);
+
+  String _fmtMoney(double v) =>
+      '₹${NumberFormat('#,##,##0.00', 'en_IN').format(v)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sorted = List.of(bills)
+      ..sort((a, b) => b.order.orderDate.compareTo(a.order.orderDate));
+
+    return Scaffold(
+      backgroundColor:
+          isDark ? const Color(0xFF0A192F) : const Color(0xFFF4F7FA),
+      appBar: AppBar(
+        backgroundColor: _primaryBlue,
+        foregroundColor: Colors.white,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              branchName,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+            Text(
+              itemTitle,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11.5, color: Colors.white70),
+            ),
+          ],
+        ),
+      ),
+      body: sorted.isEmpty
+          ? const Center(child: Text('No bills found.'))
+          : ListView.builder(
+              padding: const EdgeInsets.all(14),
+              itemCount: sorted.length,
+              itemBuilder: (context, i) {
+                final b = sorted[i];
+                final o = b.order;
+                final billLabel = o.billNumber != null
+                    ? 'Bill #${o.billNumber}'
+                    : 'Order ${o.id.substring(0, o.id.length > 6 ? 6 : o.id.length)}';
+                final dateStr =
+                    DateFormat('dd MMM yyyy, hh:mm a').format(o.orderDate.toLocal());
+
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  color: isDark ? const Color(0xFF0F243E) : Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: _primaryBlue.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                billLabel,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: _primaryBlue,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                o.shopName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${o.customerName.isNotEmpty ? '${o.customerName} • ' : ''}${o.orderType} • $dateStr',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isDark ? Colors.white60 : Colors.black54,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                              'Item Qty: ${b.qty}',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: isDark ? Colors.white70 : Colors.black87,
+                              ),
+                            ),
+                            Text(
+                              '${_fmtMoney(b.total)} (${_fmtMoney(b.exclGst)})',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: _primaryGreen,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
 }

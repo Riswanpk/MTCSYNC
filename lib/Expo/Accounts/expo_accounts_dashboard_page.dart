@@ -2233,42 +2233,40 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
       'Stall Delivery': _AggRow(title: 'Stall Delivery'),
       'Booking': _AggRow(title: 'Booking'),
     };
-    double grandTotal = 0.0;
+    double grandCollected = 0.0;
 
     for (final o in orders) {
-      final type = _isTreatedAsSpotDelivery(o)
-          ? 'Spot Delivery'
-          : (o.orderType.isNotEmpty ? o.orderType : 'Booking');
+      final type = o.orderType.isNotEmpty ? o.orderType : 'Booking';
       final row = map.putIfAbsent(type, () => _AggRow(title: type));
       final isOrderOnDay =
           selectedDay == null || _isSameDay(o.orderDate, selectedDay);
       if (isOrderOnDay) {
-        final val = _effectiveOrderValue(o);
         row.bills++;
-        row.totalAmount += val;
         row.balanceAmount += o.balanceAmount;
-        grandTotal += val;
       }
-      row.advanceCollected += _effectiveAdvance(o, day: selectedDay);
+      final adv = _effectiveAdvance(o, day: selectedDay);
+      row.advanceCollected += adv;
+      grandCollected += adv;
     }
 
     final list = map.values.toList()
-      ..sort((a, b) => b.totalAmount.compareTo(a.totalAmount));
+      ..sort((a, b) => b.advanceCollected.compareTo(a.advanceCollected));
 
     return SliverList.separated(
       itemCount: list.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, idx) {
         final item = list[idx];
-        final share = grandTotal > 0 ? (item.totalAmount / grandTotal) : 0.0;
+        final share =
+            grandCollected > 0 ? (item.advanceCollected / grandCollected) : 0.0;
         final isEven = idx % 2 == 0;
         return _buildReportRowCard(
           rank: idx + 1,
           title: item.title,
           subtitle:
-              '${item.bills} Bills • Collected: ${_formatMoney(item.advanceCollected)} • Bal: ${_formatMoney(item.balanceAmount)}',
-          trailingTop: _formatMoney(item.totalAmount),
-          trailingBottom: '${(share * 100).toStringAsFixed(1)}% of total',
+              '${item.bills} ${item.bills == 1 ? 'Bill' : 'Bills'} • Bal: ${_formatMoney(item.balanceAmount)}',
+          trailingTop: _formatMoney(item.advanceCollected),
+          trailingBottom: '${(share * 100).toStringAsFixed(1)}% of received',
           progress: share,
           barColor: isEven ? primaryBlue : primaryGreen,
           isDark: isDark,
