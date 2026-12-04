@@ -198,6 +198,32 @@ class _ExpoAdminPageState extends State<ExpoAdminPage> {
           foregroundColor: Colors.white,
           elevation: 0,
           actions: [
+            IconButton(
+              tooltip: 'Reload Exhibitions',
+              onPressed: () async {
+                try {
+                  await ExpoService.instance.refreshExhibitions();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Exhibitions reloaded'),
+                        duration: Duration(seconds: 1),
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Failed to reload: $e'),
+                        backgroundColor: Colors.redAccent,
+                      ),
+                    );
+                  }
+                }
+              },
+              icon: const Icon(Icons.refresh_rounded),
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 10, top: 8, bottom: 8),
               child: Tooltip(

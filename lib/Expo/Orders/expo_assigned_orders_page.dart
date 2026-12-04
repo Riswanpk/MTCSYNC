@@ -183,92 +183,47 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
     }
   }
 
-  void _showOrderDetailSheet(ExpoOrder order, bool isDark) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.85,
-        ),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0F243E) : Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 42,
-                height: 4,
-                margin: const EdgeInsets.only(top: 12, bottom: 8),
-                decoration: BoxDecoration(
-                  color: isDark ? Colors.white24 : Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            order.shopName.isNotEmpty
-                                ? order.shopName
-                                : order.customerName,
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black87,
-                            ),
-                          ),
-                          if (order.customerName.isNotEmpty &&
-                              order.shopName.isNotEmpty)
-                            Text(
-                              order.customerName,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color:
-                                    isDark ? Colors.white70 : Colors.black54,
-                              ),
-                            ),
-                        ],
-                      ),
+  void _openOrderDetailPage(ExpoOrder order) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (pageCtx) {
+          final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
+          return Scaffold(
+            backgroundColor:
+                isDark ? const Color(0xFF0A192F) : const Color(0xFFF4F7FA),
+            appBar: AppBar(
+              backgroundColor: primaryBlue,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    order.shopName.isNotEmpty
+                        ? order.shopName
+                        : order.customerName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  if (order.billNumber != null)
+                    Text(
+                      'Bill #${order.billNumber}',
+                      style: const TextStyle(
+                          fontSize: 12, color: Colors.white70),
                     ),
-                    if (order.billNumber != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: primaryBlue.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'Bill #${order.billNumber}',
-                          style: const TextStyle(
-                            color: primaryBlue,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+                ],
               ),
-              const Divider(height: 1),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+            ),
+            body: Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                       _detailRow('Exhibition', order.exhibitionName, isDark),
                       _detailRow(
                         'Order Date',
@@ -527,7 +482,7 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
                       flex: 2,
                       child: ElevatedButton.icon(
                         onPressed: () {
-                          Navigator.of(ctx).pop();
+                          Navigator.of(pageCtx).pop();
                           _confirmAndToggleDelivery(
                             order,
                             markDelivered: !order.isBranchDelivered,
@@ -556,8 +511,9 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
                 ),
               ),
             ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -683,7 +639,7 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
             !exSnapshot.hasData) {
           return Scaffold(
             appBar: AppBar(
-              title: const Text('EXPO Orders'),
+              title: const Text('Post-EXPO Orders'),
               backgroundColor: primaryBlue,
               foregroundColor: Colors.white,
             ),
@@ -816,7 +772,7 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'EXPO Orders',
+                      'Post-EXPO Orders',
                       style:
                           TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
                     ),
@@ -1296,12 +1252,6 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
     final locationStr = [order.place, order.district, order.state]
         .where((s) => s.trim().isNotEmpty)
         .join(', ');
-    final itemPreview = order.items
-        .take(2)
-        .map((it) => '${it.itemName} (×${it.qty})')
-        .join(', ');
-    final extraItemCount = order.items.length > 2 ? order.items.length - 2 : 0;
-
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 1.5,
@@ -1314,7 +1264,7 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () => _showOrderDetailSheet(order, isDark),
+        onTap: () => _openOrderDetailPage(order),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -1502,21 +1452,6 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
                 ],
               ),
 
-              if (itemPreview.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  extraItemCount > 0
-                      ? 'Items: $itemPreview +$extraItemCount more'
-                      : 'Items: $itemPreview',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? Colors.white60 : Colors.black54,
-                  ),
-                ),
-              ],
-
               const SizedBox(height: 10),
               const Divider(height: 1),
               const SizedBox(height: 10),
@@ -1567,86 +1502,6 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
                         ),
                       ),
                     ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // Action row: Call | PDF | Mark Delivered / Mark Pending
-              Row(
-                children: [
-                  if (order.phone.isNotEmpty) ...[
-                    OutlinedButton.icon(
-                      onPressed: () => _callCustomer(order.phone),
-                      icon: const Icon(Icons.call_rounded, size: 16),
-                      label: const Text('Call', style: TextStyle(fontSize: 12)),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: primaryBlue,
-                        side: const BorderSide(color: primaryBlue),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 6),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        ExpoPdfService.instance.exportOrderPdf(order),
-                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
-                    label: const Text('PDF', style: TextStyle(fontSize: 12)),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.deepPurple,
-                      side: const BorderSide(color: Colors.deepPurple),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  ElevatedButton.icon(
-                    onPressed: isUpdating
-                        ? null
-                        : () => _confirmAndToggleDelivery(
-                              order,
-                              markDelivered: !isDeliveredTab,
-                            ),
-                    icon: isUpdating
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : Icon(
-                            isDeliveredTab
-                                ? Icons.undo_rounded
-                                : Icons.check_circle_rounded,
-                            size: 16,
-                          ),
-                    label: Text(
-                      isDeliveredTab ? 'Mark Pending' : 'Mark Delivered',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor:
-                          isDeliveredTab ? Colors.orange : primaryGreen,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                    ),
                   ),
                 ],
               ),

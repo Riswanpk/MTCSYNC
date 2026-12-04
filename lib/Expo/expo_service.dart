@@ -1086,6 +1086,19 @@ class ExpoService {
     return _exhibitionsSharedStream!.stream;
   }
 
+  /// Forces a fresh REST fetch of all exhibitions and pushes the result into
+  /// the shared exhibitions stream without reopening the Realtime channel.
+  Future<void> refreshExhibitions() async {
+    final rows = await _table(_exhibitionsTable)
+        .select()
+        .order('start_date', ascending: false);
+    final list = (rows as List)
+        .whereType<Map>()
+        .map((r) => Exhibition.fromMap(Map<String, dynamic>.from(r)))
+        .toList();
+    _exhibitionsSharedStream?.push(list);
+  }
+
   Stream<List<Exhibition>> streamExhibitionsForUser(String userId) {
     return streamExhibitions().map((all) {
       final list = all.where((e) => e.selectedUserIds.contains(userId)).toList();
@@ -2414,6 +2427,14 @@ class _SharedReplayStream<T> {
       },
     );
     return controller.stream;
+  }
+
+  void push(T data) {
+    _latest = data;
+    _hasLatest = true;
+    for (final c in _listeners.toList()) {
+      if (!c.isClosed) c.add(data);
+    }
   }
 
   void _ensureSubscribed() {

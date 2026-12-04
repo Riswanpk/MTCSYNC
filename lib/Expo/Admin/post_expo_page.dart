@@ -362,7 +362,7 @@ class _PostExpoPageState extends State<PostExpoPage>
                                         ),
                                       ),
                                       Text(
-                                        '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
+                                        '${_fmtMoney(e.value.total - e.value.exclGst)} (${_fmtMoney(e.value.exclGst)})',
                                         style: const TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 13.5,
@@ -482,7 +482,7 @@ class _PostExpoPageState extends State<PostExpoPage>
                                   ),
                                 ),
                                 Text(
-                                  '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
+                                  '${_fmtMoney(e.value.total - e.value.exclGst)} (${_fmtMoney(e.value.exclGst)})',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 13,
@@ -579,7 +579,7 @@ class _PostExpoPageState extends State<PostExpoPage>
                   ),
                 ),
                 Text(
-                  '${_fmtMoney(filteredTotal)} (${_fmtMoney(filteredExclGst)})',
+                  '${_fmtMoney(filteredTotal - filteredExclGst)} (${_fmtMoney(filteredExclGst)})',
                   style: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.bold,
@@ -655,7 +655,7 @@ class _PostExpoPageState extends State<PostExpoPage>
                                         ),
                                       ),
                                       Text(
-                                        '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
+                                        '${_fmtMoney(e.value.total - e.value.exclGst)} (${_fmtMoney(e.value.exclGst)})',
                                         style: const TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 13,
@@ -845,7 +845,7 @@ class _ItemBranchSalesPage extends StatelessWidget {
                                       ),
                                     ),
                                     Text(
-                                      '${_fmtMoney(e.value.total)} (${_fmtMoney(e.value.exclGst)})',
+                                      '${_fmtMoney(e.value.total - e.value.exclGst)} (${_fmtMoney(e.value.exclGst)})',
                                       style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 13,
@@ -993,7 +993,7 @@ class _ItemBranchBillsPage extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              '${_fmtMoney(b.total)} (${_fmtMoney(b.exclGst)})',
+                              '${_fmtMoney(b.total - b.exclGst)} (${_fmtMoney(b.exclGst)})',
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 13,

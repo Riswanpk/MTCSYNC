@@ -1343,7 +1343,57 @@ class _ExpoUserMainPageState extends State<ExpoUserMainPage> {
                   },
                 ),
                 Expanded(
-                  child: StreamBuilder<List<ExpoOrder>>(
+                  child: (!isAdmin && !currentEx.canAddOrders)
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Container(
+                              padding: const EdgeInsets.all(24),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF0F243E)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: Colors.orange.withValues(alpha: 0.4),
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.event_busy_rounded,
+                                    size: 54,
+                                    color: Colors.orange.shade700,
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    'Exhibition Ended',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark
+                                          ? Colors.white
+                                          : Colors.black87,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'The exhibition "${currentEx.name}" has ended. Orders are only visible to Admin.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: isDark
+                                          ? Colors.white70
+                                          : Colors.black54,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      : StreamBuilder<List<ExpoOrder>>(
                     stream: ExpoService.instance
                         .streamOrders(exhibitionId: currentEx.id),
                     builder: (context, ordersSnapshot) {

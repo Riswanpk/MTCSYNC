@@ -191,11 +191,15 @@ class _AccountsExpoOrdersPageState extends State<AccountsExpoOrdersPage> {
                   !snapshot.hasData) {
                 return const LinearProgressIndicator(color: _primaryGreen);
               }
-              final exhibitions = snapshot.data ?? [];
+              final exhibitions =
+                  (snapshot.data ?? []).where((e) => e.isEnded).toList();
               if (exhibitions.isEmpty) {
                 return const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('No exhibitions found.'),
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'No ended exhibitions yet. Orders will appear here once an admin ends the exhibition.',
+                    textAlign: TextAlign.center,
+                  ),
                 );
               }
 

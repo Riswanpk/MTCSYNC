@@ -959,7 +959,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                 child: _KpiMetricCard(
                   title: 'Total Amount',
                   value:
-                      '${_formatMoney(totalAmount)} (${_formatMoney(totalExcludedGst)})',
+                      '${_formatMoney(totalAmount - totalExcludedGst)} (${_formatMoney(totalExcludedGst)})',
                   subtitle: 'Overall Value (Excl. GST)',
                   icon: Icons.currency_rupee_rounded,
                   accentColor: primaryBlue,
@@ -971,7 +971,7 @@ class _ExpoAccountsDashboardPageState extends State<ExpoAccountsDashboardPage> {
                 child: _KpiMetricCard(
                   title: 'Total Today',
                   value:
-                      '${_formatMoney(totalToday)} (${_formatMoney(totalExcludedGstToday)})',
+                      '${_formatMoney(totalToday - totalExcludedGstToday)} (${_formatMoney(totalExcludedGstToday)})',
                   subtitle: "Today's Value (Excl. GST)",
                   icon: Icons.today_rounded,
                   accentColor: primaryGreen,
