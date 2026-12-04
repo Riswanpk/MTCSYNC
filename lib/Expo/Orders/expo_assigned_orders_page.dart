@@ -28,7 +28,7 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
   bool _isLoadingUser = true;
 
   String? _selectedExhibitionId; // null = All Ended Expos
-  String _selectedSalesmanFilter = 'All'; // Manager: 'All' | 'Me' | salesman name
+  String _selectedSalesmanFilter = 'Me'; // Manager: 'All' | 'Me' | salesman name
   String? _selectedBranchFilter; // Admin: null = All Branches
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
@@ -37,7 +37,7 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _initUser();
   }
 
@@ -117,16 +117,17 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
     ExpoOrder order, {
     required bool markDelivered,
   }) async {
+    if (markDelivered) {
+      await _showMarkDeliveredItemsDialog(order);
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(
-          markDelivered ? 'Mark as Delivered?' : 'Move Back to Pending?',
-        ),
+        title: const Text('Move Back to Pending?'),
         content: Text(
-          markDelivered
-              ? 'Confirm that order for "${order.shopName.isNotEmpty ? order.shopName : order.customerName}" has been delivered.'
-              : 'Move order for "${order.shopName.isNotEmpty ? order.shopName : order.customerName}" back to Pending?',
+          'Move order for "${order.shopName.isNotEmpty ? order.shopName : order.customerName}" back to Pending?',
         ),
         actions: [
           TextButton(
@@ -136,10 +137,10 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: markDelivered ? primaryGreen : Colors.orange,
+              backgroundColor: Colors.orange,
               foregroundColor: Colors.white,
             ),
-            child: Text(markDelivered ? 'Mark Delivered' : 'Mark Pending'),
+            child: const Text('Mark Pending'),
           ),
         ],
       ),
@@ -151,19 +152,15 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
     try {
       await ExpoService.instance.updateBranchDeliveryStatus(
         order: order,
-        delivered: markDelivered,
+        delivered: false,
       );
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
-            SnackBar(
-              content: Text(
-                markDelivered
-                    ? 'Order marked as Delivered'
-                    : 'Order moved back to Pending',
-              ),
-              backgroundColor: markDelivered ? primaryGreen : Colors.orange,
+            const SnackBar(
+              content: Text('Order moved back to Pending'),
+              backgroundColor: Colors.orange,
             ),
           );
       }
@@ -183,337 +180,960 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
     }
   }
 
+  Future<void> _showMarkDeliveredItemsDialog(ExpoOrder order) async {
+    if (order.items.isEmpty) {
+      setState(() => _updatingOrderIds.add(order.id));
+      try {
+        await ExpoService.instance.updateBranchDeliveryStatus(
+          order: order,
+          delivered: true,
+        );
+      } finally {
+        if (mounted) setState(() => _updatingOrderIds.remove(order.id));
+      }
+      return;
+    }
+
+    final selected = order.items.map((it) => it.isDelivered).toList();
+    final originallyDelivered = order.items.map((it) => it.isDelivered).toList();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final allSelected = selected.every((s) => s);
+            final hasNewSelection = List.generate(
+              order.items.length,
+              (i) => selected[i] && !originallyDelivered[i],
+            ).any((x) => x);
+            final selectedCount = selected.where((s) => s).length;
+
+            return AlertDialog(
+              title: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Select Delivered Items',
+                      style:
+                          TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: allSelected
+                        ? null
+                        : () {
+                            setDialogState(() {
+                              for (int i = 0; i < selected.length; i++) {
+                                selected[i] = true;
+                              }
+                            });
+                          },
+                    child: const Text('Select All'),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 360),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: order.items.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, idx) {
+                      final it = order.items[idx];
+                      final locked = originallyDelivered[idx];
+                      return CheckboxListTile(
+                        value: selected[idx],
+                        onChanged: locked
+                            ? null
+                            : (val) {
+                                setDialogState(() {
+                                  selected[idx] = val ?? false;
+                                });
+                              },
+                        activeColor: primaryGreen,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                it.itemName,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: locked
+                                      ? (isDark
+                                          ? Colors.white54
+                                          : Colors.black54)
+                                      : null,
+                                ),
+                              ),
+                            ),
+                            if (locked)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: primaryGreen.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  'Delivered',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: primaryGreen,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        subtitle: Text(
+                          'Qty: ${it.qty} • ₹${it.total.toStringAsFixed(2)}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: hasNewSelection
+                      ? () => Navigator.of(ctx).pop(true)
+                      : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: allSelected
+                        ? primaryGreen
+                        : const Color(0xFFE65100),
+                    foregroundColor: Colors.white,
+                  ),
+                  child: Text(
+                    allSelected
+                        ? 'Mark All Delivered'
+                        : 'Save Partial ($selectedCount/${order.items.length})',
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final updatedItems = List.generate(
+      order.items.length,
+      (i) => order.items[i].copyWith(isDelivered: selected[i]),
+    );
+    final allDelivered = updatedItems.every((it) => it.isDelivered);
+    final deliveredCount = updatedItems.where((it) => it.isDelivered).length;
+
+    setState(() => _updatingOrderIds.add(order.id));
+    try {
+      await ExpoService.instance.updateBranchItemDelivery(
+        order: order,
+        updatedItems: updatedItems,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                allDelivered
+                    ? 'Order marked as Delivered'
+                    : 'Partial delivery saved ($deliveredCount/${order.items.length} items)',
+              ),
+              backgroundColor:
+                  allDelivered ? primaryGreen : const Color(0xFFE65100),
+            ),
+          );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to update delivery: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _updatingOrderIds.remove(order.id));
+      }
+    }
+  }
+
   void _openOrderDetailPage(ExpoOrder order) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (pageCtx) {
           final isDark = Theme.of(pageCtx).brightness == Brightness.dark;
-          return Scaffold(
-            backgroundColor:
-                isDark ? const Color(0xFF0A192F) : const Color(0xFFF4F7FA),
-            appBar: AppBar(
-              backgroundColor: primaryBlue,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              title: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    order.shopName.isNotEmpty
-                        ? order.shopName
-                        : order.customerName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  if (order.billNumber != null)
-                    Text(
-                      'Bill #${order.billNumber}',
-                      style: const TextStyle(
-                          fontSize: 12, color: Colors.white70),
-                    ),
-                ],
-              ),
-            ),
-            body: Column(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                      _detailRow('Exhibition', order.exhibitionName, isDark),
-                      _detailRow(
-                        'Order Date',
-                        DateFormat('dd MMM yyyy, hh:mm a')
-                            .format(order.orderDate.toLocal()),
-                        isDark,
+          final baseTheme = Theme.of(pageCtx);
+          final detailTheme = baseTheme.copyWith(
+            textTheme: baseTheme.textTheme.apply(fontFamily: 'Candara'),
+          );
+          final addressStr = [order.place, order.district, order.state]
+              .where((s) => s.trim().isNotEmpty)
+              .join(', ');
+          final bookedByStr = order.createdUserBranch.trim().isNotEmpty
+              ? '${order.createdUserName} (${order.createdUserBranch.trim()})'
+              : order.createdUserName;
+
+          return Theme(
+            data: detailTheme,
+            child: DefaultTextStyle.merge(
+              style: const TextStyle(fontFamily: 'Candara'),
+              child: Scaffold(
+                backgroundColor:
+                    isDark ? const Color(0xFF0A192F) : const Color(0xFFF0F4F8),
+                appBar: AppBar(
+                  backgroundColor: primaryBlue,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  title: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        order.shopName.isNotEmpty
+                            ? order.shopName
+                            : order.customerName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'Candara',
+                          fontWeight: FontWeight.bold,
+                          fontSize: 17,
+                        ),
                       ),
-                      _detailRow('Order Type', order.orderType, isDark),
-                      if (order.isConvertedToBooking)
-                        _detailRow(
-                          'Origin',
-                          'Converted from Stall Delivery',
-                          isDark,
-                        ),
-                      if (order.deliveryDate != null)
-                        _detailRow(
-                          'Delivery Date',
-                          DateFormat('dd MMM yyyy')
-                              .format(order.deliveryDate!.toLocal()),
-                          isDark,
-                        ),
-                      _detailRow(
-                          'Branch', order.preferredBranch, isDark),
-                      _detailRow(
-                          'Salesman', order.preferredSalesman, isDark),
-                      if (order.phone.isNotEmpty)
-                        _detailRow('Phone', order.phone, isDark),
-                      if (order.place.isNotEmpty ||
-                          order.district.isNotEmpty ||
-                          order.state.isNotEmpty)
-                        _detailRow(
-                          'Address',
-                          [order.place, order.district, order.state]
-                              .where((s) => s.trim().isNotEmpty)
-                              .join(', '),
-                          isDark,
-                        ),
-                      _detailRow(
-                        'Booked By',
-                        '${order.createdUserName} (${order.createdUserBranch})',
-                        isDark,
-                      ),
-                      _detailRow(
-                        'Payment Mode',
-                        ExpoOrder.normalizePaymentMode(order.paymentMode),
-                        isDark,
-                      ),
-                      if (order.notes.isNotEmpty)
-                        _detailRow('Notes', order.notes, isDark),
-                      if (order.effectivePaymentProofUrls.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            for (int i = 0;
-                                i < order.effectivePaymentProofUrls.length;
-                                i++)
-                              OutlinedButton.icon(
-                                onPressed: () => _showImagePreview(
-                                  order.effectivePaymentProofUrls[i],
-                                  'Payment Receipt ${i + 1}',
-                                ),
-                                icon: const Icon(Icons.receipt_long_rounded,
-                                    size: 18),
-                                label: Text(
-                                    order.effectivePaymentProofUrls.length > 1
-                                        ? 'Payment Receipt ${i + 1}'
-                                        : 'View Payment Receipt'),
-                              ),
-                          ],
-                        ),
-                      ],
-                      if (order.effectivePickupPaymentProofUrls.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            for (int i = 0;
-                                i <
-                                    order
-                                        .effectivePickupPaymentProofUrls.length;
-                                i++)
-                              OutlinedButton.icon(
-                                onPressed: () => _showImagePreview(
-                                  order.effectivePickupPaymentProofUrls[i],
-                                  'Pickup Receipt ${i + 1}',
-                                ),
-                                icon: const Icon(Icons.receipt_long_rounded,
-                                    size: 18),
-                                label: Text(order
-                                            .effectivePickupPaymentProofUrls
-                                            .length >
-                                        1
-                                    ? 'Pickup Receipt ${i + 1}'
-                                    : 'View Pickup Receipt'),
-                              ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-                      const Text(
-                        'Items Breakdown',
-                        style: TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 8),
-                      ...order.items.map((it) {
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.05)
-                                : const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(10),
+                      if (order.billNumber != null)
+                        Text(
+                          'Bill #${order.billNumber}',
+                          style: const TextStyle(
+                            fontFamily: 'Candara',
+                            fontSize: 12.5,
+                            color: Colors.white70,
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      it.itemName,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13.5,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(
-                                    '₹${it.total.toStringAsFixed(2)}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: primaryGreen,
-                                    ),
+                        ),
+                    ],
+                  ),
+                ),
+                body: Column(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Hero Header Card
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [primaryBlue, Color(0xFF0077CC)],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius: BorderRadius.circular(16),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: primaryBlue.withValues(alpha: 0.22),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 4),
                                   ),
                                 ],
                               ),
-                              if (it.mtcCode.isNotEmpty)
-                                Text(
-                                  'MTC: ${it.mtcCode}',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: isDark
-                                        ? Colors.white60
-                                        : Colors.black54,
-                                  ),
-                                ),
-                              if (it.description.isNotEmpty)
-                                Text(
-                                  it.description,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: isDark
-                                        ? Colors.white60
-                                        : Colors.black54,
-                                  ),
-                                ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Qty: ${it.qty} × ₹${it.rate.toStringAsFixed(2)} (${it.gst.toStringAsFixed(0)}% GST ${it.gstType == 1 ? 'Incl.' : 'Excl.'})',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: isDark
-                                      ? Colors.white70
-                                      : Colors.black87,
-                                ),
-                              ),
-                              if (it.photoUrl != null &&
-                                  it.photoUrl!.isNotEmpty) ...[
-                                const SizedBox(height: 6),
-                                InkWell(
-                                  onTap: () => _showImagePreview(
-                                      it.photoUrl!, it.itemName),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
                                     children: [
-                                      Icon(Icons.photo_camera_rounded,
-                                          size: 14, color: primaryBlue),
-                                      SizedBox(width: 4),
-                                      Text(
-                                        'View Item Photo',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: primaryBlue,
+                                      if (order.billNumber != null)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 9, vertical: 4),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.18),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            'Bill #${order.billNumber}',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                      const Spacer(),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 9, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: order.isBranchDelivered
+                                              ? primaryGreen
+                                              : (order
+                                                      .isBranchPartiallyDelivered
+                                                  ? const Color(0xFFEF6C00)
+                                                  : const Color(0xFFE65100)),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          order.isBranchDelivered
+                                              ? 'Delivered'
+                                              : (order
+                                                      .isBranchPartiallyDelivered
+                                                  ? 'Partial (${order.items.where((it) => it.isDelivered).length}/${order.items.length})'
+                                                  : 'Pending Delivery'),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 11.5,
+                                          ),
                                         ),
                                       ),
                                     ],
                                   ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    order.shopName.isNotEmpty
+                                        ? order.shopName
+                                        : order.customerName,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  if (order.customerName.isNotEmpty &&
+                                      order.shopName.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      order.customerName,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 10),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      _heroPill(
+                                        Icons.event_available_rounded,
+                                        order.exhibitionName,
+                                      ),
+                                      _heroPill(
+                                        Icons.local_offer_rounded,
+                                        order.isConvertedToBooking
+                                            ? 'Converted from Stall'
+                                            : order.orderType,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+
+                            // Order & Customer Details Card
+                            _detailSectionCard(
+                              isDark: isDark,
+                              icon: Icons.assignment_rounded,
+                              iconColor: primaryBlue,
+                              title: 'Order & Customer Info',
+                              child: Column(
+                                children: [
+                                  _detailRow(
+                                    'Order Date',
+                                    DateFormat('dd MMM yyyy, hh:mm a')
+                                        .format(order.orderDate.toLocal()),
+                                    isDark,
+                                  ),
+                                  if (order.deliveryDate != null)
+                                    _detailRow(
+                                      'Delivery Date',
+                                      DateFormat('dd MMM yyyy')
+                                          .format(order.deliveryDate!.toLocal()),
+                                      isDark,
+                                    ),
+                                  _detailRow(
+                                      'Branch', order.preferredBranch, isDark),
+                                  _detailRow('Salesman',
+                                      order.preferredSalesman, isDark),
+                                  if (order.phone.isNotEmpty)
+                                    _detailRow('Phone', order.phone, isDark),
+                                  if (addressStr.isNotEmpty)
+                                    _detailRow('Address', addressStr, isDark),
+                                  _detailRow('Booked By', bookedByStr, isDark),
+                                  _detailRow(
+                                    'Payment Mode',
+                                    ExpoOrder.normalizePaymentMode(
+                                        order.paymentMode),
+                                    isDark,
+                                  ),
+                                  if (order.notes.isNotEmpty)
+                                    _detailRow('Notes', order.notes, isDark),
+                                ],
+                              ),
+                            ),
+
+                            if (order.effectivePaymentProofUrls.isNotEmpty ||
+                                order.effectivePickupPaymentProofUrls
+                                    .isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              _detailSectionCard(
+                                isDark: isDark,
+                                icon: Icons.receipt_long_rounded,
+                                iconColor: primaryGreen,
+                                title: 'Receipts (Tap to View)',
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (int i = 0;
+                                        i <
+                                            order.effectivePaymentProofUrls
+                                                .length;
+                                        i++)
+                                      OutlinedButton.icon(
+                                        onPressed: () => _showImagePreview(
+                                          order.effectivePaymentProofUrls[i],
+                                          'Payment Receipt ${i + 1}',
+                                        ),
+                                        icon: const Icon(
+                                          Icons.receipt_long_rounded,
+                                          size: 17,
+                                        ),
+                                        label: Text(
+                                          order.effectivePaymentProofUrls
+                                                      .length >
+                                                  1
+                                              ? 'Payment Receipt ${i + 1}'
+                                              : 'View Payment Receipt',
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: primaryBlue,
+                                          side: BorderSide(
+                                            color: primaryBlue.withValues(
+                                                alpha: 0.45),
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                      ),
+                                    for (int i = 0;
+                                        i <
+                                            order
+                                                .effectivePickupPaymentProofUrls
+                                                .length;
+                                        i++)
+                                      OutlinedButton.icon(
+                                        onPressed: () => _showImagePreview(
+                                          order
+                                              .effectivePickupPaymentProofUrls[i],
+                                          'Pickup Receipt ${i + 1}',
+                                        ),
+                                        icon: const Icon(
+                                          Icons.receipt_long_rounded,
+                                          size: 17,
+                                        ),
+                                        label: Text(
+                                          order.effectivePickupPaymentProofUrls
+                                                      .length >
+                                                  1
+                                              ? 'Pickup Receipt ${i + 1}'
+                                              : 'View Pickup Receipt',
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: primaryGreen,
+                                          side: BorderSide(
+                                            color: primaryGreen.withValues(
+                                                alpha: 0.45),
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ],
-                          ),
-                        );
-                      }),
-                      const Divider(height: 20),
-                      _amountRow('Grand Total', order.totalAmount, isDark),
-                      _amountRow(
-                        'Advance Paid',
-                        order.advanceAmount,
-                        isDark,
-                        valueColor: primaryGreen,
-                      ),
-                      _amountRow(
-                        'Balance Due',
-                        order.balanceAmount,
-                        isDark,
-                        valueColor: order.balanceAmount > 0
-                            ? const Color(0xFFE65100)
-                            : primaryGreen,
-                        bold: true,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                child: Row(
-                  children: [
-                    if (order.phone.isNotEmpty) ...[
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _callCustomer(order.phone),
-                          icon: const Icon(Icons.call_rounded, size: 17),
-                          label: const Text('Call'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: primaryBlue,
-                            side: const BorderSide(color: primaryBlue),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            ExpoPdfService.instance.exportOrderPdf(order),
-                        icon: const Icon(Icons.picture_as_pdf_rounded,
-                            size: 17),
-                        label: const Text('PDF'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.deepPurple,
-                          side: const BorderSide(color: Colors.deepPurple),
+
+                            const SizedBox(height: 12),
+                            // Items Breakdown Card
+                            _detailSectionCard(
+                              isDark: isDark,
+                              icon: Icons.inventory_2_rounded,
+                              iconColor: primaryBlue,
+                              title: 'Items Breakdown (${order.items.length})',
+                              child: Column(
+                                children: [
+                                  for (int idx = 0;
+                                      idx < order.items.length;
+                                      idx++)
+                                    Builder(builder: (_) {
+                                      final it = order.items[idx];
+                                      return Container(
+                                        margin: EdgeInsets.only(
+                                          bottom: idx == order.items.length - 1
+                                              ? 0
+                                              : 8,
+                                        ),
+                                        padding: const EdgeInsets.all(11),
+                                        decoration: BoxDecoration(
+                                          color: isDark
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.04)
+                                              : const Color(0xFFF6F9FC),
+                                          borderRadius:
+                                              BorderRadius.circular(11),
+                                          border: Border.all(
+                                            color: isDark
+                                                ? Colors.white12
+                                                : primaryBlue.withValues(
+                                                    alpha: 0.12),
+                                          ),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Container(
+                                                  width: 22,
+                                                  height: 22,
+                                                  alignment: Alignment.center,
+                                                  margin: const EdgeInsets.only(
+                                                      right: 8),
+                                                  decoration: BoxDecoration(
+                                                    color: primaryBlue
+                                                        .withValues(alpha: 0.12),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            6),
+                                                  ),
+                                                  child: Text(
+                                                    '${idx + 1}',
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color: primaryBlue,
+                                                    ),
+                                                  ),
+                                                ),
+                                                Expanded(
+                                                  child: Text(
+                                                    it.itemName,
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      fontSize: 14,
+                                                      color: isDark
+                                                          ? Colors.white
+                                                          : Colors.black87,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                if (order.isBranchDelivered ||
+                                                    it.isDelivered) ...[
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2),
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                            right: 6),
+                                                    decoration: BoxDecoration(
+                                                      color: primaryGreen
+                                                          .withValues(
+                                                              alpha: 0.14),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              6),
+                                                    ),
+                                                    child: const Text(
+                                                      'Delivered',
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color: primaryGreen,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                                Text(
+                                                  '₹${it.total.toStringAsFixed(2)}',
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 14,
+                                                    color: primaryGreen,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            if (it.mtcCode.isNotEmpty) ...[
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                'MTC: ${it.mtcCode}',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: isDark
+                                                      ? Colors.white60
+                                                      : Colors.black54,
+                                                ),
+                                              ),
+                                            ],
+                                            if (it.description.isNotEmpty) ...[
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                it.description,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: isDark
+                                                      ? Colors.white60
+                                                      : Colors.black54,
+                                                ),
+                                              ),
+                                            ],
+                                            const SizedBox(height: 6),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 4),
+                                              decoration: BoxDecoration(
+                                                color: isDark
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.05)
+                                                    : Colors.white,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                'Qty: ${it.qty} × ₹${it.rate.toStringAsFixed(2)} (${it.gst.toStringAsFixed(0)}% GST ${it.gstType == 1 ? 'Incl.' : 'Excl.'})',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: isDark
+                                                      ? Colors.white70
+                                                      : Colors.black87,
+                                                ),
+                                              ),
+                                            ),
+                                            if (it.photoUrl != null &&
+                                                it.photoUrl!.isNotEmpty) ...[
+                                              const SizedBox(height: 8),
+                                              OutlinedButton.icon(
+                                                onPressed: () =>
+                                                    _showImagePreview(
+                                                        it.photoUrl!,
+                                                        it.itemName),
+                                                icon: const Icon(
+                                                    Icons.photo_camera_rounded,
+                                                    size: 15),
+                                                label: const Text(
+                                                    'View Item Photo'),
+                                                style: OutlinedButton.styleFrom(
+                                                  foregroundColor: primaryBlue,
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 6),
+                                                  minimumSize: Size.zero,
+                                                  tapTargetSize:
+                                                      MaterialTapTargetSize
+                                                          .shrinkWrap,
+                                                  side: BorderSide(
+                                                    color: primaryBlue
+                                                        .withValues(alpha: 0.4),
+                                                  ),
+                                                  shape: RoundedRectangleBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      );
+                                    }),
+                                ],
+                              ),
+                            ),
+
+                            const SizedBox(height: 12),
+                            // Payment Summary Card
+                            _detailSectionCard(
+                              isDark: isDark,
+                              icon: Icons.account_balance_wallet_rounded,
+                              iconColor: primaryGreen,
+                              title: 'Payment Summary',
+                              child: Column(
+                                children: [
+                                  _amountRow(
+                                      'Grand Total', order.totalAmount, isDark),
+                                  _amountRow(
+                                    'Advance Paid',
+                                    order.advanceAmount,
+                                    isDark,
+                                    valueColor: primaryGreen,
+                                  ),
+                                  const Divider(height: 16),
+                                  _amountRow(
+                                    'Balance Due',
+                                    order.balanceAmount,
+                                    isDark,
+                                    valueColor: order.balanceAmount > 0
+                                        ? const Color(0xFFE65100)
+                                        : primaryGreen,
+                                    bold: true,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.of(pageCtx).pop();
-                          _confirmAndToggleDelivery(
-                            order,
-                            markDelivered: !order.isBranchDelivered,
-                          );
-                        },
-                        icon: Icon(
-                          order.isBranchDelivered
-                              ? Icons.undo_rounded
-                              : Icons.check_circle_rounded,
-                          size: 17,
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF0F243E) : Colors.white,
+                        border: Border(
+                          top: BorderSide(
+                            color: isDark
+                                ? Colors.white12
+                                : Colors.black.withValues(alpha: 0.08),
+                          ),
                         ),
-                        label: Text(
-                          order.isBranchDelivered
-                              ? 'Mark Pending'
-                              : 'Mark Delivered',
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: order.isBranchDelivered
-                              ? Colors.orange
-                              : primaryGreen,
-                          foregroundColor: Colors.white,
-                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          if (order.phone.isNotEmpty) ...[
+                            Expanded(
+                              flex: 3,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _callCustomer(order.phone),
+                                icon: const Icon(Icons.call_rounded, size: 17),
+                                label: const FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    'Call',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: primaryBlue,
+                                  side: const BorderSide(color: primaryBlue),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Expanded(
+                            flex: 3,
+                            child: OutlinedButton.icon(
+                              onPressed: () =>
+                                  ExpoPdfService.instance.exportOrderPdf(order),
+                              icon: const Icon(Icons.picture_as_pdf_rounded,
+                                  size: 17),
+                              label: const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'PDF',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                ),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.deepPurple,
+                                side:
+                                    const BorderSide(color: Colors.deepPurple),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 5,
+                            child: ElevatedButton.icon(
+                              onPressed: () {
+                                Navigator.of(pageCtx).pop();
+                                _confirmAndToggleDelivery(
+                                  order,
+                                  markDelivered: !order.isBranchDelivered,
+                                );
+                              },
+                              icon: Icon(
+                                order.isBranchDelivered
+                                    ? Icons.undo_rounded
+                                    : Icons.check_circle_rounded,
+                                size: 17,
+                              ),
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  order.isBranchDelivered
+                                      ? 'Mark Pending'
+                                      : 'Mark Delivered',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                ),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: order.isBranchDelivered
+                                    ? Colors.orange
+                                    : primaryGreen,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-            ],
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _heroPill(IconData icon, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: Colors.white),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _detailSectionCard({
+    required bool isDark,
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required Widget child,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF132238) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.06),
+        ),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: iconColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, size: 17, color: iconColor),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.black87,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          child,
+        ],
       ),
     );
   }
@@ -754,15 +1374,15 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
               return _matchesSearch(o);
             }).toList();
 
-            final pendingOrders =
-                filtered.where((o) => !o.isBranchDelivered).toList();
+            final pendingOrders = filtered
+                .where((o) =>
+                    !o.isBranchDelivered && !o.isBranchPartiallyDelivered)
+                .toList();
+            final partialOrders = filtered
+                .where((o) => o.isBranchPartiallyDelivered)
+                .toList();
             final deliveredOrders =
                 filtered.where((o) => o.isBranchDelivered).toList();
-
-            final double pendingBalanceTotal = pendingOrders.fold(
-              0.0,
-              (sum, o) => sum + o.balanceAmount,
-            );
 
             return Scaffold(
               backgroundColor:
@@ -845,6 +1465,7 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
                   unselectedLabelColor: Colors.white70,
                   tabs: [
                     Tab(text: 'Pending (${pendingOrders.length})'),
+                    Tab(text: 'Partial (${partialOrders.length})'),
                     Tab(text: 'Delivered (${deliveredOrders.length})'),
                   ],
                 ),
@@ -860,9 +1481,6 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
                               endedExhibitions: endedExhibitions,
                               distinctBranches: distinctBranches,
                               distinctBranchSalesmen: distinctBranchSalesmen,
-                              pendingCount: pendingOrders.length,
-                              deliveredCount: deliveredOrders.length,
-                              pendingBalance: pendingBalanceTotal,
                               isDark: isDark,
                             ),
                             Expanded(
@@ -872,12 +1490,17 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
                                   _buildOrdersList(
                                     orders: pendingOrders,
                                     isDark: isDark,
-                                    isDeliveredTab: false,
+                                    tabKey: 'pending',
+                                  ),
+                                  _buildOrdersList(
+                                    orders: partialOrders,
+                                    isDark: isDark,
+                                    tabKey: 'partial',
                                   ),
                                   _buildOrdersList(
                                     orders: deliveredOrders,
                                     isDark: isDark,
-                                    isDeliveredTab: true,
+                                    tabKey: 'delivered',
                                   ),
                                 ],
                               ),
@@ -933,9 +1556,6 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
     required List<Exhibition> endedExhibitions,
     required List<String> distinctBranches,
     required List<String> distinctBranchSalesmen,
-    required int pendingCount,
-    required int deliveredCount,
-    required double pendingBalance,
     required bool isDark,
   }) {
     return Container(
@@ -951,32 +1571,6 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
       ),
       child: Column(
         children: [
-          // Summary KPI strip
-          Row(
-            children: [
-              _summaryChip(
-                label: 'Pending',
-                value: '$pendingCount',
-                color: const Color(0xFFE65100),
-              ),
-              const SizedBox(width: 8),
-              _summaryChip(
-                label: 'Delivered',
-                value: '$deliveredCount',
-                color: primaryGreen,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _summaryChip(
-                  label: 'Bal Due',
-                  value: '₹${pendingBalance.toStringAsFixed(0)}',
-                  color: primaryBlue,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
           // Exhibition filter + Admin branch dropdown
           Row(
             children: [
@@ -1147,53 +1741,30 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
     );
   }
 
-  Widget _summaryChip({
-    required String label,
-    required String value,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            '$label: ',
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
-          ),
-          Flexible(
-            child: Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildOrdersList({
     required List<ExpoOrder> orders,
     required bool isDark,
-    required bool isDeliveredTab,
+    required String tabKey,
   }) {
     if (orders.isEmpty) {
+      final IconData emptyIcon;
+      final String emptyTitle;
+      final String emptySubtitle;
+      if (tabKey == 'delivered') {
+        emptyIcon = Icons.task_alt_rounded;
+        emptyTitle = 'No Delivered Orders';
+        emptySubtitle = 'Orders marked as delivered will appear here.';
+      } else if (tabKey == 'partial') {
+        emptyIcon = Icons.hourglass_bottom_rounded;
+        emptyTitle = 'No Partial Orders';
+        emptySubtitle =
+            'Orders with partially delivered items will appear here.';
+      } else {
+        emptyIcon = Icons.inventory_2_outlined;
+        emptyTitle = 'No Pending Orders';
+        emptySubtitle =
+            'Assigned exhibition orders awaiting delivery will appear here.';
+      }
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -1201,15 +1772,13 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
-                isDeliveredTab
-                    ? Icons.task_alt_rounded
-                    : Icons.inventory_2_outlined,
+                emptyIcon,
                 size: 58,
                 color: primaryBlue.withValues(alpha: 0.35),
               ),
               const SizedBox(height: 12),
               Text(
-                isDeliveredTab ? 'No Delivered Orders' : 'No Pending Orders',
+                emptyTitle,
                 style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
@@ -1218,9 +1787,7 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
               ),
               const SizedBox(height: 6),
               Text(
-                isDeliveredTab
-                    ? 'Orders marked as delivered will appear here.'
-                    : 'Assigned exhibition orders awaiting delivery will appear here.',
+                emptySubtitle,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
@@ -1238,17 +1805,15 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
       itemCount: orders.length,
       itemBuilder: (context, index) {
         final order = orders[index];
-        return _buildOrderCard(order, isDark, isDeliveredTab: isDeliveredTab);
+        return _buildOrderCard(order, isDark);
       },
     );
   }
 
   Widget _buildOrderCard(
     ExpoOrder order,
-    bool isDark, {
-    required bool isDeliveredTab,
-  }) {
-    final isUpdating = _updatingOrderIds.contains(order.id);
+    bool isDark,
+  ) {
     final locationStr = [order.place, order.district, order.state]
         .where((s) => s.trim().isNotEmpty)
         .join(', ');
@@ -1270,7 +1835,7 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Top row: Bill #, Exhibition Name, Order Type / Converted badge
+              // Top row: Bill #, Order Type / Converted badge
               Row(
                 children: [
                   if (order.billNumber != null) ...[
@@ -1290,20 +1855,31 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
                   ],
-                  Expanded(
-                    child: Text(
-                      order.exhibitionName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white60 : Colors.black54,
+                  const Spacer(),
+                  if (order.isBranchPartiallyDelivered) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 3),
+                      margin: const EdgeInsets.only(right: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE65100).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: const Color(0xFFE65100).withValues(alpha: 0.4),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Text(
+                        '${order.items.where((it) => it.isDelivered).length}/${order.items.length} Delivered',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFFE65100),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                   if (order.isConvertedToBooking)
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -1344,28 +1920,27 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
               ),
               const SizedBox(height: 8),
 
-              // Shop & Customer Name
-              Text(
-                order.shopName.isNotEmpty
-                    ? order.shopName
-                    : order.customerName,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : Colors.black87,
-                ),
-              ),
-              if (order.customerName.isNotEmpty && order.shopName.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    order.customerName,
+              // Shop - Customer Name
+              Builder(
+                builder: (context) {
+                  final shop = order.shopName.trim();
+                  final customer = order.customerName.trim();
+                  final displayTitle = shop.isNotEmpty && customer.isNotEmpty
+                      ? '$shop - $customer'
+                      : (shop.isNotEmpty ? shop : customer);
+                  final isSmallPhone = MediaQuery.sizeOf(context).width < 380;
+                  return Text(
+                    displayTitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
-                      color: isDark ? Colors.white70 : Colors.black54,
+                      fontSize: isSmallPhone ? 13.5 : 15,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
                     ),
-                  ),
-                ),
+                  );
+                },
+              ),
               const SizedBox(height: 8),
 
               // Phone, Location, Delivery Date
@@ -1430,16 +2005,18 @@ class _ExpoAssignedOrdersPageState extends State<ExpoAssignedOrdersPage>
               ),
               const SizedBox(height: 8),
 
-              // Assigned Salesman & Branch pill
+              // Booked by user & branch
               Row(
                 children: [
-                  Icon(Icons.badge_rounded,
+                  Icon(Icons.person_outline_rounded,
                       size: 14,
                       color: isDark ? primaryGreen : Colors.green.shade700),
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      '${order.preferredSalesman} (${order.preferredBranch})',
+                      order.createdUserBranch.trim().isNotEmpty
+                          ? '${order.createdUserName} (${order.createdUserBranch.trim()})'
+                          : order.createdUserName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

@@ -947,7 +947,29 @@ class _ExpoManagerAssignPageState extends State<ExpoManagerAssignPage>
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: _isAssigning
+                        ? null
+                        : () => _openTransferBranchDialog(order),
+                    icon: const Icon(Icons.swap_calls_rounded, size: 16),
+                    label: const Text(
+                      'Transfer',
+                      style: TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: primaryBlue,
+                      side: BorderSide(
+                          color: primaryBlue.withValues(alpha: 0.45)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   ElevatedButton.icon(
                     onPressed: _isAssigning
                         ? null
@@ -983,6 +1005,216 @@ class _ExpoManagerAssignPageState extends State<ExpoManagerAssignPage>
         ),
       ),
     );
+  }
+
+  Future<void> _openTransferBranchDialog(ExpoOrder order) async {
+    final allUsers = await UserCacheService.instance.getAllUsers();
+    final currentBranch = _managerBranch.trim().toUpperCase();
+    final branches = allUsers
+        .map((u) => (u['branch'] ?? '').toString().trim().toUpperCase())
+        .where((b) => b.isNotEmpty && b != 'N/A' && b != currentBranch)
+        .toSet()
+        .toList()
+      ..sort();
+
+    if (!mounted) return;
+    if (branches.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No other branches available')),
+      );
+      return;
+    }
+
+    String? selectedBranch;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) => Dialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+            backgroundColor: isDark ? const Color(0xFF132238) : Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: primaryBlue.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.swap_calls_rounded,
+                          color: primaryBlue,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Transfer to Branch',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : Colors.black87,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Transfer "${order.shopName.isNotEmpty ? order.shopName : order.customerName}" from $currentBranch to another branch. Salesman will be reset to N/A.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Select Target Branch',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: isDark ? Colors.white70 : primaryBlue,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 180),
+                    child: SingleChildScrollView(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: branches.map((b) {
+                          final isSelected = selectedBranch == b;
+                          return GestureDetector(
+                            onTap: () =>
+                                setDialogState(() => selectedBranch = b),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? primaryGreen
+                                    : (isDark
+                                        ? Colors.white.withValues(alpha: 0.06)
+                                        : const Color(0xFFF1F5F9)),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? primaryGreen
+                                      : primaryBlue.withValues(alpha: 0.25),
+                                ),
+                              ),
+                              child: Text(
+                                b,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: isSelected
+                                      ? Colors.white
+                                      : (isDark
+                                          ? Colors.white70
+                                          : primaryBlue),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.of(ctx).pop(false),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor:
+                                isDark ? Colors.white70 : primaryBlue,
+                            side: BorderSide(
+                              color: isDark
+                                  ? Colors.white24
+                                  : primaryBlue.withValues(alpha: 0.35),
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          child: const Text('Cancel'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: selectedBranch == null
+                              ? null
+                              : () => Navigator.of(ctx).pop(true),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: primaryBlue,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          child: const Text(
+                            'Transfer',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    if (confirmed != true || selectedBranch == null || !mounted) return;
+
+    setState(() => _isAssigning = true);
+    try {
+      await ExpoService.instance.transferOrderBranch(
+        order: order,
+        targetBranch: selectedBranch!,
+        transferredByName: _managerName,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Order transferred to $selectedBranch'),
+              backgroundColor: primaryGreen,
+            ),
+          );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to transfer order: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isAssigning = false);
+    }
   }
 
   Widget _buildBulkAssignBar({

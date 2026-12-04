@@ -188,6 +188,7 @@ class ExpoOrderItem {
   final int gstType; // 0 = EXCLUDE, 1 = INCLUDE
   final double total;
   final String? photoUrl; // Photo of the item (not mandatory)
+  final bool isDelivered; // Whether this item has been delivered by branch
 
   const ExpoOrderItem({
     required this.mtcCode,
@@ -199,7 +200,23 @@ class ExpoOrderItem {
     this.gstType = 0,
     required this.total,
     this.photoUrl,
+    this.isDelivered = false,
   });
+
+  ExpoOrderItem copyWith({bool? isDelivered}) {
+    return ExpoOrderItem(
+      mtcCode: mtcCode,
+      itemName: itemName,
+      description: description,
+      qty: qty,
+      rate: rate,
+      gst: gst,
+      gstType: gstType,
+      total: total,
+      photoUrl: photoUrl,
+      isDelivered: isDelivered ?? this.isDelivered,
+    );
+  }
 
   /// Returns the effective GST rate considering the single-unit rate threshold.
   static double effectiveGstRate({
@@ -267,6 +284,7 @@ class ExpoOrderItem {
       'gstType': gstType,
       'total': total,
       if (photoUrl != null && photoUrl!.isNotEmpty) 'photoUrl': photoUrl,
+      if (isDelivered) 'isDelivered': true,
     };
   }
 
@@ -281,6 +299,7 @@ class ExpoOrderItem {
       gstType: _toInt(map['gstType']),
       total: _toDouble(map['total']),
       photoUrl: map['photoUrl'],
+      isDelivered: map['isDelivered'] == true,
     );
   }
 }
@@ -366,8 +385,9 @@ class ExpoOrder {
   final DateTime? onlineVerifiedAt;
   final String? claimedByName; // Name of reviewer
   final DateTime? claimedAt; // Timestamp when claim was made
-  final String branchDeliveryStatus; // 'Pending', 'Delivered'
+  final String branchDeliveryStatus; // 'Pending', 'Partial', 'Delivered'
   final DateTime? branchDeliveredAt; // Timestamp when branch marked order delivered
+  final List<Map<String, dynamic>> transferHistory;
   final String createdUserId;
   final String createdUserName;
   final String createdUserBranch;
@@ -379,6 +399,11 @@ class ExpoOrder {
   bool get isBranchDelivered =>
       branchDeliveryStatus == 'Delivered' ||
       stallPickupStatus == 'Branch Delivered';
+
+  bool get isBranchPartiallyDelivered =>
+      !isBranchDelivered &&
+      (branchDeliveryStatus == 'Partial' ||
+          items.any((it) => it.isDelivered));
 
   /// True if [userId] created this order.
   bool wasHandledByUser(String userId) {
@@ -444,6 +469,7 @@ class ExpoOrder {
     this.claimedAt,
     this.branchDeliveryStatus = 'Pending',
     this.branchDeliveredAt,
+    this.transferHistory = const [],
     required this.createdUserId,
     required this.createdUserName,
     required this.createdUserBranch,
@@ -600,6 +626,12 @@ class ExpoOrder {
       claimedAt: _parseNullableDate(data['claimed_at']),
       branchDeliveryStatus: branchStatus,
       branchDeliveredAt: _parseNullableDate(data['branch_delivered_at']),
+      transferHistory: data['transfer_history'] is List
+          ? (data['transfer_history'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : const [],
       createdUserId: data['created_user_id'] ?? '',
       createdUserName: data['created_user_name'] ?? '',
       createdUserBranch: data['created_user_branch'] ?? '',
@@ -667,6 +699,7 @@ class ExpoOrder {
     DateTime? claimedAt,
     String? branchDeliveryStatus,
     DateTime? branchDeliveredAt,
+    List<Map<String, dynamic>>? transferHistory,
     String? createdUserId,
     String? createdUserName,
     String? createdUserBranch,
@@ -734,6 +767,7 @@ class ExpoOrder {
       claimedAt: claimedAt ?? this.claimedAt,
       branchDeliveryStatus: branchDeliveryStatus ?? this.branchDeliveryStatus,
       branchDeliveredAt: branchDeliveredAt ?? this.branchDeliveredAt,
+      transferHistory: transferHistory ?? this.transferHistory,
       createdUserId: createdUserId ?? this.createdUserId,
       createdUserName: createdUserName ?? this.createdUserName,
       createdUserBranch: createdUserBranch ?? this.createdUserBranch,
@@ -2088,6 +2122,27 @@ class ExpoService {
     }).filter('id', 'in', orderIds);
   }
 
+  Future<void> transferOrderBranch({
+    required ExpoOrder order,
+    required String targetBranch,
+    required String transferredByName,
+  }) async {
+    final normalizedTarget = targetBranch.trim().toUpperCase();
+    final entry = <String, dynamic>{
+      'fromBranch': order.preferredBranch,
+      'toBranch': normalizedTarget,
+      'fromSalesman': order.preferredSalesman,
+      'transferredBy': transferredByName,
+      'transferredAt': _ts(DateTime.now()),
+    };
+    final updatedHistory = [...order.transferHistory, entry];
+    await _table(_ordersTable).update({
+      'preferred_branch': normalizedTarget,
+      'preferred_salesman': 'N/A',
+      'transfer_history': updatedHistory,
+    }).eq('id', order.id);
+  }
+
   Future<void> updateBranchDeliveryStatus({
     required ExpoOrder order,
     required bool delivered,
@@ -2097,9 +2152,13 @@ class ExpoService {
     final String? fallbackStallStatus = delivered
         ? 'Branch Delivered'
         : (order.isConvertedToBooking ? 'Converted to Booking' : null);
+    final updatedItems = order.items
+        .map((it) => it.copyWith(isDelivered: delivered))
+        .toList();
 
     try {
       await _table(_ordersTable).update({
+        'items': updatedItems.map((it) => it.toMap()).toList(),
         'branch_delivery_status': statusStr,
         'branch_delivered_at': delivered ? nowIso : null,
         'stall_pickup_status': fallbackStallStatus,
@@ -2109,6 +2168,29 @@ class ExpoService {
         'stall_pickup_status': fallbackStallStatus,
       }).eq('id', order.id);
     }
+  }
+
+  Future<void> updateBranchItemDelivery({
+    required ExpoOrder order,
+    required List<ExpoOrderItem> updatedItems,
+  }) async {
+    final nowIso = _ts(DateTime.now());
+    final allDelivered =
+        updatedItems.isNotEmpty && updatedItems.every((it) => it.isDelivered);
+    final anyDelivered = updatedItems.any((it) => it.isDelivered);
+    final statusStr = allDelivered
+        ? 'Delivered'
+        : (anyDelivered ? 'Partial' : 'Pending');
+    final String? fallbackStallStatus = allDelivered
+        ? 'Branch Delivered'
+        : (order.isConvertedToBooking ? 'Converted to Booking' : null);
+
+    await _table(_ordersTable).update({
+      'items': updatedItems.map((it) => it.toMap()).toList(),
+      'branch_delivery_status': statusStr,
+      'branch_delivered_at': allDelivered ? nowIso : null,
+      'stall_pickup_status': fallbackStallStatus,
+    }).eq('id', order.id);
   }
 
   Future<List<Map<String, dynamic>>> getBranchAssignableUsers(

@@ -22,18 +22,17 @@ class _AccountsExpoOrdersPageState extends State<AccountsExpoOrdersPage> {
   static final Map<String, List<ExpoOrder>> _ordersCache = {};
 
   String? _selectedExhibitionId;
-  String _selectedOrderType = 'All';
+  String _entrySortMode = 'Default';
   bool _isLoadingOrders = false;
   bool _isExhibitionDropdownOpen = false;
   bool _isFilterExpanded = false;
   String? _error;
   List<ExpoOrder> _orders = [];
 
-  static const List<String> _orderTypes = [
-    'All',
-    'Spot Delivery',
-    'Booking',
-    'Stall Delivery',
+  static const List<String> _sortOptions = [
+    'Default',
+    'Pending First',
+    'Done First',
   ];
 
   String get _userBranch =>
@@ -105,12 +104,16 @@ class _AccountsExpoOrdersPageState extends State<AccountsExpoOrdersPage> {
   }
 
   List<ExpoOrder> get _filteredOrders {
-    if (_selectedOrderType == 'All') return _orders;
-    return _orders
-        .where((o) =>
-            o.orderType.trim().toLowerCase() ==
-            _selectedOrderType.toLowerCase())
-        .toList();
+    if (_entrySortMode == 'Default') return _orders;
+    final sorted = List<ExpoOrder>.from(_orders);
+    sorted.sort((a, b) {
+      if (a.entryDone == b.entryDone) return 0;
+      if (_entrySortMode == 'Pending First') {
+        return a.entryDone ? 1 : -1;
+      }
+      return a.entryDone ? -1 : 1;
+    });
+    return sorted;
   }
 
   @override
@@ -144,12 +147,12 @@ class _AccountsExpoOrdersPageState extends State<AccountsExpoOrdersPage> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Filter Order Type',
+            tooltip: 'Sort by Entry Done',
             icon: Stack(
               clipBehavior: Clip.none,
               children: [
-                const Icon(Icons.filter_list_rounded),
-                if (_selectedOrderType != 'All')
+                const Icon(Icons.sort_rounded),
+                if (_entrySortMode != 'Default')
                   Positioned(
                     right: -2,
                     top: -2,
@@ -388,11 +391,11 @@ class _AccountsExpoOrdersPageState extends State<AccountsExpoOrdersPage> {
                     child: Wrap(
                       spacing: 8,
                       runSpacing: 8,
-                      children: _orderTypes.map((type) {
-                        final selected = _selectedOrderType == type;
+                      children: _sortOptions.map((mode) {
+                        final selected = _entrySortMode == mode;
                         return GestureDetector(
                           onTap: () {
-                            setState(() => _selectedOrderType = type);
+                            setState(() => _entrySortMode = mode);
                           },
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 180),
@@ -412,7 +415,7 @@ class _AccountsExpoOrdersPageState extends State<AccountsExpoOrdersPage> {
                               ),
                             ),
                             child: Text(
-                              type,
+                              mode,
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -431,37 +434,175 @@ class _AccountsExpoOrdersPageState extends State<AccountsExpoOrdersPage> {
 
           // Summary bar
           if (_selectedExhibitionId != null && !_isLoadingOrders && _error == null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Showing ${filtered.length} orders ($_selectedOrderType)',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.grey[400] : _primaryBlue,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: _primaryGreen.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      'Entry Done: $doneCount / ${filtered.length}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: _primaryGreen,
-                        fontWeight: FontWeight.w700,
+            Builder(
+              builder: (_) {
+                double bookingCashAdvance = 0;
+                double bookingUpiBankAdvance = 0;
+                double enteredCashAdvance = 0;
+                double enteredUpiBankAdvance = 0;
+                for (final o in filtered) {
+                  if (o.orderType != 'Booking') continue;
+                  double cash = 0;
+                  double upiBank = 0;
+                  if (o.cashAmount > 0 || o.onlineAmount > 0) {
+                    cash = o.cashAmount;
+                    upiBank = o.onlineAmount;
+                  } else if (o.advanceAmount > 0) {
+                    final mode = ExpoOrder.normalizePaymentMode(o.paymentMode);
+                    if (mode == 'Cash') {
+                      cash = o.advanceAmount;
+                    } else {
+                      upiBank = o.advanceAmount;
+                    }
+                  }
+                  bookingCashAdvance += cash;
+                  bookingUpiBankAdvance += upiBank;
+                  if (o.entryDone) {
+                    enteredCashAdvance += cash;
+                    enteredUpiBankAdvance += upiBank;
+                  }
+                }
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Showing ${filtered.length} orders',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.grey[400] : _primaryBlue,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: _primaryGreen.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'Entry Done: $doneCount / ${filtered.length}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: _primaryGreen,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
+                      if (bookingCashAdvance > 0 ||
+                          bookingUpiBankAdvance > 0) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              'Booking Advance:',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? Colors.grey[400]
+                                    : Colors.black54,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: _primaryGreen.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'Cash: ₹${bookingCashAdvance.toStringAsFixed(0)}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _primaryGreen,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: _primaryBlue.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'UPI/Bank: ₹${bookingUpiBankAdvance.toStringAsFixed(0)}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _primaryBlue,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              'Entered:',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? Colors.grey[400]
+                                    : Colors.black54,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: _primaryGreen.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'Cash: ₹${enteredCashAdvance.toStringAsFixed(0)}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _primaryGreen,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: _primaryBlue.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'UPI/Bank: ₹${enteredUpiBankAdvance.toStringAsFixed(0)}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _primaryBlue,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
 
           const Divider(height: 1),
